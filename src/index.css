@@ -1204,13 +1204,21 @@ body,
 .db-join-row {
   display: flex;
   gap: 8px;
-  margin-top: 10px;
+  width: 100%;
+  margin-top: 0;
 }
 
 .db-join-row .db-input {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   text-transform: uppercase;
-  letter-spacing: 1px;
+  letter-spacing: 0.6px;
+}
+
+.db-join-row .db-btn {
+  flex-shrink: 0;
+  padding: 11px 16px;
 }
 
 .db-split-actions {

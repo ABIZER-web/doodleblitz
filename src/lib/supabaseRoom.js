@@ -173,7 +173,7 @@ export function subscribeRoomsList(onUpdate) {
   };
 }
 
-export async function createSupabaseRoom({ isPrivate, code, roomName, profile, config, playerId }) {
+export async function createSupabaseRoom({ isPrivate, code, roomName, profile, config, playerId, initialPhase }) {
   if (!supabase) return { error: 'Supabase not configured' };
 
   const cap = await getGlobalServerCapacity();
@@ -192,7 +192,7 @@ export async function createSupabaseRoom({ isPrivate, code, roomName, profile, c
     rounds: config.rounds || 3,
     max_hints: config.maxHints ?? 2,
     category: config.category || 'All Categories',
-    phase: isPrivate ? 'lobby' : 'waiting',
+    phase: initialPhase || 'lobby',
     round: 1,
     drawer_id: playerId,
   };

@@ -903,6 +903,7 @@ export default function App() {
         if (payload.phase) setPhase(payload.phase);
         if (payload.round) setRound(payload.round);
         if (payload.drawerId) setOnlineDrawerId(payload.drawerId);
+        if (payload.config) setConfig((prev) => ({ ...prev, ...payload.config }));
         if (payload.timeLeft !== undefined) setTimeLeft(payload.timeLeft);
         if (payload.chooseTimeLeft !== undefined) setChooseTimeLeft(payload.chooseTimeLeft);
         if (payload.word !== undefined) {
@@ -974,7 +975,13 @@ export default function App() {
       });
 
     sbChannelRef.current = ch;
-    navigateTo(roomRow.phase === 'lobby' ? 'lobby' : 'game');
+    const isHostJoining = roomRow.owner_id === myId;
+    if (roomRow.phase === 'lobby' && !isHostJoining) {
+      setPhase('waiting');
+      navigateTo('game');
+    } else {
+      navigateTo(roomRow.phase === 'lobby' ? 'lobby' : 'game');
+    }
   }, [closeSbChannel, navigateTo, playerName, pushPopup]);
 
   // Fetch live rooms list when on Home screen (Supabase or local WebSocket)
@@ -1124,6 +1131,7 @@ export default function App() {
         profile,
         config: { ...config, maxPlayers: 30 },
         playerId: pid,
+        initialPhase: 'waiting',
       });
       if (res.serverFull) {
         setLoadingText('');
@@ -1283,22 +1291,36 @@ export default function App() {
     setTimeout(() => setLoadingText(''), 900);
 
     if (hasSupabase && sbChannelRef.current && supabase) {
-      await supabase
-        .from('rooms')
-        .update({
-          name: (customRoomName || '').trim() || (lobbyIsPrivate ? `Private Room #${roomCode}` : `Public Room #${roomCode}`),
-          phase: 'round_intro',
-          round: 1,
-          mode_id: config.modeId,
-          draw_time: config.drawTime,
+      if (isTablesAvailable()) {
+        await supabase
+          .from('rooms')
+          .update({
+            name: (customRoomName || '').trim() || (lobbyIsPrivate ? `Private Room #${roomCode}` : `Public Room #${roomCode}`),
+            phase: 'round_intro',
+            round: 1,
+            mode_id: config.modeId,
+            draw_time: config.drawTime,
+            rounds: config.rounds,
+            max_hints: config.maxHints,
+            max_players: config.maxPlayers,
+            category: config.category,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('code', roomCode);
+      }
+      broadcastSb('game_sync', {
+        phase: 'round_intro',
+        round: 1,
+        drawerId: myOnlineId,
+        config: {
+          modeId: config.modeId,
+          drawTime: config.drawTime,
           rounds: config.rounds,
-          max_hints: config.maxHints,
-          max_players: config.maxPlayers,
+          maxHints: config.maxHints,
+          maxPlayers: config.maxPlayers,
           category: config.category,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('code', roomCode);
-      broadcastSb('game_sync', { phase: 'round_intro', round: 1, drawerId: myOnlineId });
+        },
+      });
       setPhase('round_intro');
       navigateTo('game');
       return;

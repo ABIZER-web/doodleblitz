@@ -167,7 +167,7 @@ export default function App() {
   useEffect(() => {
     const t = setTimeout(() => {
       setLoadingText((curr) => (curr === 'LOADING DOODLES...' ? '' : curr));
-    }, 1350);
+    }, 2150);
     return () => clearTimeout(t);
   }, []);
   const reconnectAttemptRef = useRef(0);

@@ -1,12 +1,12 @@
 :root {
-  --bg-deep: #0f2557;
-  --bg-mid: #1d4ed8;
-  --card-bg: rgba(15, 35, 90, 0.88);
-  --card-border: rgba(147, 197, 253, 0.25);
+  --bg-deep: #0b1b45;
+  --bg-mid: #16337a;
+  --card-bg: rgba(11, 26, 68, 0.92);
+  --card-border: rgba(147, 197, 253, 0.18);
   --text-light: #f8fafc;
   --text-muted: #cbd5e1;
-  --green: #22c55e;
-  --green-dark: #16a34a;
+  --green: #16a34a;
+  --green-dark: #15803d;
   --blue: #2563eb;
   --blue-dark: #1d4ed8;
   --red: #ef4444;
@@ -218,11 +218,11 @@ body,
 .db-card {
   width: 100%;
   background: var(--card-bg);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(14px);
   border: 1px solid var(--card-border);
-  border-radius: 20px;
-  padding: 20px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+  border-radius: 18px;
+  padding: 22px;
+  box-shadow: 0 22px 55px rgba(2, 8, 28, 0.55);
 }
 
 .db-input-row {
@@ -267,9 +267,10 @@ body,
   align-items: center;
   justify-content: center;
   gap: 14px;
-  background: rgba(15, 23, 42, 0.45);
-  border-radius: 16px;
-  padding: 14px;
+  background: rgba(15, 32, 80, 0.72);
+  border: 1px solid rgba(147, 197, 253, 0.14);
+  border-radius: 14px;
+  padding: 16px;
   margin-bottom: 18px;
 }
 
@@ -334,10 +335,10 @@ body,
 
 .db-btn {
   border: none;
-  border-radius: 12px;
-  padding: 12px 18px;
+  border-radius: 10px;
+  padding: 11px 18px;
   font-family: inherit;
-  font-size: 1rem;
+  font-size: 0.96rem;
   font-weight: 800;
   color: #ffffff;
   cursor: pointer;
@@ -345,7 +346,7 @@ body,
   align-items: center;
   justify-content: center;
   gap: 8px;
-  transition: transform 0.12s, filter 0.15s;
+  transition: transform 0.12s, filter 0.15s, box-shadow 0.15s;
 }
 
 .db-btn:active {
@@ -367,24 +368,24 @@ body,
 }
 
 .db-btn-green {
-  background: linear-gradient(180deg, #4ade80, #16a34a);
-  box-shadow: 0 4px 0 #15803d;
+  background: #16a34a;
+  box-shadow: 0 3px 0 #14532d;
 }
 
 .db-btn-blue {
-  background: linear-gradient(180deg, #3b82f6, #1d4ed8);
-  box-shadow: 0 4px 0 #1e40af;
+  background: #2563eb;
+  box-shadow: 0 3px 0 #1e3a8a;
 }
 
 .db-btn-red {
-  background: linear-gradient(180deg, #f87171, #dc2626);
-  box-shadow: 0 4px 0 #991b1b;
+  background: #dc2626;
+  box-shadow: 0 3px 0 #7f1d1d;
 }
 
 .db-btn-amber {
-  background: linear-gradient(180deg, #fbbf24, #d97706);
+  background: #f59e0b;
   color: #0f172a;
-  box-shadow: 0 4px 0 #92400e;
+  box-shadow: 0 3px 0 #b45309;
 }
 
 /* LOBBY */
@@ -1655,9 +1656,9 @@ body,
 .db-modal {
   background: #ffffff;
   color: #0f172a;
-  border-radius: 18px;
-  padding: 22px;
-  max-width: 400px;
+  border-radius: 20px;
+  padding: 24px;
+  max-width: 430px;
   width: 100%;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
   animation: dbPop 0.2s ease-out;
@@ -1725,9 +1726,10 @@ body,
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: #f8fafc;
-  padding: 10px 12px;
-  border-radius: 10px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  padding: 12px 14px;
+  border-radius: 12px;
 }
 
 .db-setting-label {
@@ -1777,9 +1779,10 @@ body,
 }
 
 .db-hotkeys-box {
-  background: #f8fafc;
-  padding: 10px 12px;
-  border-radius: 10px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  padding: 12px 14px;
+  border-radius: 12px;
 }
 
 .db-hotkeys-title {
@@ -1794,25 +1797,27 @@ body,
 .db-hotkeys-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  gap: 8px;
   font-size: 0.78rem;
   font-weight: 700;
 }
 
 .db-hotkeys-grid kbd {
-  background: #e2e8f0;
-  padding: 2px 6px;
-  border-radius: 4px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  padding: 2px 7px;
+  border-radius: 6px;
   font-family: monospace;
+  box-shadow: 0 1px 0 #cbd5e1;
 }
 
 .db-wordbank-badge {
   text-align: center;
-  font-size: 0.82rem;
-  color: #1d4ed8;
-  background: #eff6ff;
-  padding: 8px;
-  border-radius: 10px;
+  font-size: 0.84rem;
+  color: #1e3a8a;
+  background: #e0e7ff;
+  padding: 10px;
+  border-radius: 12px;
 }
 
 /* ANIMATIONS */

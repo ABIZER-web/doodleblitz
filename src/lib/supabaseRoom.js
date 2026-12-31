@@ -3,10 +3,15 @@ import { supabase } from './supabase';
 export const MAX_SERVER_PLAYERS = 100;
 
 // Cached check so we don't spam 404 REST requests if SQL schema hasn't been run yet
-let tablesAvailable =
-  typeof sessionStorage !== 'undefined' && sessionStorage.getItem('doodleblitz_sb_tables_missing') === '1'
-    ? false
-    : null; // null = unknown, true = ready, false = use Realtime Presence only
+function getCachedTablesMissing() {
+  try {
+    const ts = Number(localStorage.getItem('doodleblitz_sb_tables_missing_ts') || '0');
+    return ts > 0 && Date.now() - ts < 60 * 60 * 1000;
+  } catch {
+    return false;
+  }
+}
+let tablesAvailable = getCachedTablesMissing() ? false : null; // null = unknown, true = ready, false = use Realtime Presence only
 let probePromise = null;
 
 export function isTablesAvailable() {
@@ -22,7 +27,7 @@ function handleTableError(error) {
   ) {
     tablesAvailable = false;
     try {
-      sessionStorage.setItem('doodleblitz_sb_tables_missing', '1');
+      localStorage.setItem('doodleblitz_sb_tables_missing_ts', String(Date.now()));
     } catch {
       // ignore
     }

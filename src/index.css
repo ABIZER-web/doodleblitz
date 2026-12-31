@@ -930,6 +930,25 @@ body,
 }
 
 @media (max-width: 640px) {
+  .db-game-header {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+  .db-header-left {
+    order: 1;
+    gap: 5px;
+  }
+  .db-header-right {
+    order: 2;
+    margin-left: auto;
+  }
+  .db-word-bar {
+    order: 3;
+    flex: 1 0 100%;
+    border-top: 1px solid #e2e8f0;
+    padding-top: 4px;
+  }
   .db-char-slot {
     font-size: 0.96rem;
     min-width: 9px;

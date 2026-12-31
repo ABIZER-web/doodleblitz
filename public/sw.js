@@ -1,4 +1,4 @@
-const CACHE_NAME = 'doodleblitz-v12';
+const CACHE_NAME = 'doodleblitz-v13';
 const ASSETS = [
   '/',
   '/index.html',
@@ -50,6 +50,14 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(event.request))
+      .catch(async () => {
+        const cached = await caches.match(event.request);
+        if (cached) return cached;
+        if (event.request.mode === 'navigate') {
+          const shell = (await caches.match('/index.html')) || (await caches.match('/'));
+          if (shell) return shell;
+        }
+        return new Response('Offline', { status: 503, statusText: 'Service Unavailable' });
+      })
   );
 });

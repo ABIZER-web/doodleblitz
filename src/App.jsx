@@ -57,6 +57,7 @@ import {
   createSupabaseRoom,
   joinSupabaseRoom,
   findOpenPublicRoom,
+  leaveSupabaseRoom,
   recordLeaderboardEntry,
   fetchLeaderboard,
 } from './lib/supabaseRoom';
@@ -206,8 +207,22 @@ export default function App() {
     }
   }, []);
 
-  // Player Profile
-  const [playerName, setPlayerName] = useState('Player');
+  // Player Profile (cached in localStorage; empty by default so no 'Player' text to clear)
+  const [playerName, setPlayerName] = useState(() => {
+    try {
+      return localStorage.getItem('doodleblitz_name') || '';
+    } catch {
+      return '';
+    }
+  });
+  const handleNameChange = useCallback((val) => {
+    setPlayerName(val);
+    try {
+      localStorage.setItem('doodleblitz_name', val);
+    } catch {
+      // ignore
+    }
+  }, []);
   const [avatar, setAvatar] = useState({
     color: AVATAR_COLORS[0],
     eyes: 'happy',
@@ -221,6 +236,7 @@ export default function App() {
   const [customRoomCode, setCustomRoomCode] = useState(() => makeRandomCode());
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [isOnline, setIsOnline] = useState(false);
+  const [isMatchmaking, setIsMatchmaking] = useState(false);
   const [myOnlineId, setMyOnlineId] = useState('you');
   const [onlineOwnerId, setOnlineOwnerId] = useState('you');
   const [onlineDrawerId, setOnlineDrawerId] = useState(null);
@@ -398,7 +414,10 @@ export default function App() {
 
   const closeWs = useCallback((sendLeave = false) => {
     intentionalLeaveRef.current = true;
-    closeSbChannel(sendLeave, roomCode);
+    if (sendLeave && hasSupabase && roomCode) {
+      leaveSupabaseRoom({ roomCode, playerId: getPersistentPlayerId() });
+    }
+    closeSbChannel(false, roomCode);
     if (wsRef.current) {
       if (sendLeave && wsRef.current.readyState === 1) {
         wsRef.current.send(JSON.stringify({ type: 'leave_room' }));
@@ -407,7 +426,7 @@ export default function App() {
       wsRef.current = null;
     }
     setIsOnline(false);
-  }, [closeSbChannel, roomCode]);
+  }, [closeSbChannel, roomCode, getPersistentPlayerId]);
 
   const confirmLeaveToHome = () => {
     closeWs(true);
@@ -506,6 +525,7 @@ export default function App() {
 
       if (data.type === 'room_state') {
         setRoomCode(data.code);
+        setIsMatchmaking(Boolean(data.isMatchmaking));
         setMyOnlineId(data.yourId);
         setOnlineOwnerId(data.ownerId);
         setOnlineDrawerId(data.drawerId);
@@ -674,12 +694,13 @@ export default function App() {
     if (networkState === 'offline') return;
 
     const attempt = reconnectAttemptRef.current;
-    if (attempt >= 6) {
+    // 1-minute (60s) total reconnection window (~10 attempts)
+    if (attempt >= 10) {
       setNetworkState('offline');
       return;
     }
 
-    const delaySec = Math.min(8, 2 + attempt * 2);
+    const delaySec = Math.min(6, 2 + attempt);
     setReconnectCountdown(delaySec);
 
     const tick = setInterval(() => {
@@ -936,15 +957,16 @@ export default function App() {
     navigateTo('game');
   }, [playerName, avatar, customRoomCode, navigateTo]);
 
-  // Public Online Play (Supabase -> WebSocket -> Local Bot fallback)
+  // Public Online Play (Random Matchmaking — no room code/copy links; online-only)
   const handlePlayPublic = async () => {
-    setLoadingText('Finding an open public room...');
+    setRoomError('');
+    setIsMatchmaking(true);
+    setLoadingText('Finding random online players...');
     if (hasSupabase) {
       const pid = getPersistentPlayerId();
       const profile = getProfilePayload();
       const open = await findOpenPublicRoom();
       if (open?.code) {
-        setLoadingText(`Entering Room #${open.code}...`);
         const res = await joinSupabaseRoom({ code: open.code, profile, playerId: pid });
         if (res.room) {
           connectSupabaseRoom(res.room, pid);
@@ -953,8 +975,14 @@ export default function App() {
         }
       }
       const code = makeRandomCode();
-      setLoadingText(`Creating Public Room #${code}...`);
-      const res = await createSupabaseRoom({ isPrivate: false, code, profile, config, playerId: pid });
+      const res = await createSupabaseRoom({
+        isPrivate: false,
+        code,
+        roomName: 'Public Matchmaking',
+        profile,
+        config: { ...config, maxPlayers: 30 },
+        playerId: pid,
+      });
       if (res.room) {
         connectSupabaseRoom(res.room, pid);
         setLoadingText('');
@@ -965,20 +993,25 @@ export default function App() {
       {
         type: 'join_public',
         profile: getProfilePayload(),
-        config: { modeId: config.modeId, category: config.category },
+        config: { modeId: config.modeId, category: config.category, maxPlayers: 30 },
       },
       () => {
         setLoadingText('');
-        startLocalBotMatch();
+        setIsMatchmaking(false);
+        const err = 'Online server unavailable — please check your connection.';
+        setRoomError(err);
+        pushPopup(err);
       }
     );
-    setTimeout(() => setLoadingText(''), 1200);
+    setTimeout(() => setLoadingText(''), 1500);
   };
 
-  // Create Public or Private Room
+  // Create Public or Private Room (with shareable code & invite link)
   const handleOpenPrivateLobby = async (isPriv = true) => {
     setLobbyIsPrivate(isPriv);
+    setIsMatchmaking(false);
     setLobbyError('');
+    setRoomError('');
     const code = makeRandomCode();
     const defaultName = pickPremadeRoomName();
     setCustomRoomCode(code);
@@ -1015,10 +1048,12 @@ export default function App() {
       },
       () => {
         setLoadingText('');
-        navigateTo('lobby');
+        const err = 'Online server unavailable — please check your connection.';
+        setRoomError(err);
+        pushPopup(err);
       }
     );
-    setTimeout(() => setLoadingText(''), 1200);
+    setTimeout(() => setLoadingText(''), 1500);
   };
 
   // Join by Room Code (or from Rooms tab)
@@ -1517,14 +1552,18 @@ export default function App() {
       return (
         <div className="db-overlay-card db-anim-pop">
           <span className="db-turn-badge">⏳ Waiting for Real Players ({players.length}/{config.maxPlayers})</span>
-          <h3 className="db-overlay-title">Share Room Code: {roomCode}</h3>
+          <h3 className="db-overlay-title">
+            {isMatchmaking ? 'Matching Online Players...' : `Share Room Code: ${roomCode}`}
+          </h3>
           <p className="db-modal-desc" style={{ color: '#cbd5e1', marginBottom: 4 }}>
             Match starts automatically as soon as at least 2 real players join!
           </p>
-          <button type="button" className="db-btn db-btn-blue" onClick={copyRoomInviteLink}>
-            {copiedInvite ? <Check size={16} /> : <Copy size={16} />}
-            {copiedInvite ? 'Copied Invite Link!' : 'Copy Invite Link'}
-          </button>
+          {!isMatchmaking && (
+            <button type="button" className="db-btn db-btn-blue" onClick={copyRoomInviteLink}>
+              {copiedInvite ? <Check size={16} /> : <Copy size={16} />}
+              {copiedInvite ? 'Copied Invite Link!' : 'Copy Invite Link'}
+            </button>
+          )}
         </div>
       );
     }
@@ -1786,7 +1825,7 @@ export default function App() {
                       placeholder="Enter your name..."
                       maxLength={16}
                       value={playerName}
-                      onChange={(e) => setPlayerName(e.target.value)}
+                      onChange={(e) => handleNameChange(e.target.value)}
                     />
                     <select
                       className="db-select"
@@ -2226,10 +2265,12 @@ export default function App() {
             />
 
             <div className="db-header-right">
-              <button type="button" className="db-room-pill" onClick={copyRoomInviteLink} title="Click to copy invite link">
-                {copiedInvite ? <Check size={13} /> : <Copy size={13} />}
-                {roomCode}
-              </button>
+              {!isMatchmaking && (
+                <button type="button" className="db-room-pill" onClick={copyRoomInviteLink} title="Click to copy invite link">
+                  {copiedInvite ? <Check size={13} /> : <Copy size={13} />}
+                  {roomCode}
+                </button>
+              )}
               <button type="button" className="db-icon-btn-light" onClick={toggleFullscreen} title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}>
                 {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
               </button>
@@ -2287,9 +2328,9 @@ export default function App() {
                   return (
                     <div
                       key={p.id}
-                      className={`db-player-row ${hasGuessed ? 'guessed' : ''} ${p.isYou ? 'is-you' : ''} ${isDrawing ? 'is-drawing' : ''}`}
-                      onClick={p.isYou ? copyRoomInviteLink : undefined}
-                      title={p.isYou ? 'Click to copy room invite link!' : undefined}
+                      className={`db-player-row ${hasGuessed ? 'guessed' : ''} ${p.isYou && !isMatchmaking ? 'is-you' : ''} ${isDrawing ? 'is-drawing' : ''}`}
+                      onClick={p.isYou && !isMatchmaking ? copyRoomInviteLink : undefined}
+                      title={p.isYou && !isMatchmaking ? 'Click to copy room invite link!' : undefined}
                     >
                       <span className="db-player-rank">#{idx + 1}</span>
                       <Avatar
@@ -2300,7 +2341,7 @@ export default function App() {
                       />
                       <div className="db-player-info">
                         <div className="db-player-name">
-                          {p.name} {p.isYou && <span className="db-you-tag">(You • Tap to Copy)</span>}
+                          {p.name} {p.isYou && <span className="db-you-tag">{isMatchmaking ? '(You)' : '(You • Tap to Copy)'}</span>}
                           {isDrawing && phase === 'choosing' && <span className="db-you-tag"> (Choosing)</span>}
                           {p.disconnected && <span className="db-dc-tag"> (Reconnecting...)</span>}
                         </div>

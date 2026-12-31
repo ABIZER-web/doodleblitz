@@ -126,6 +126,7 @@ function syncRoomState(room) {
     type: 'room_state',
     code: room.code,
     isPrivate: room.isPrivate,
+    isMatchmaking: Boolean(room.isMatchmaking),
     ownerId: room.ownerId,
     config: room.config,
     players: publicPlayers(room),
@@ -356,10 +357,10 @@ function handleSocketDisconnect(ws) {
   player.disconnected = true;
   player.ws = null;
   ws.roomCode = null;
-  addChat(room, `${player.name} lost connection (waiting 45s to rejoin)...`, 'warn');
+  addChat(room, `${player.name} lost connection (1 min to rejoin)...`, 'warn');
   syncRoomState(room);
 
-  // Grace period: 45 seconds before removing from active roster
+  // Grace period: 1 minute (60s) before removing from active roster
   player.graceTimer = setTimeout(() => {
     if (!player.disconnected) return;
     const idx = room.players.findIndex((p) => p.id === player.id);
@@ -369,6 +370,9 @@ function handleSocketDisconnect(ws) {
       const humans = room.players.filter((p) => !p.isBot && !p.disconnected);
       if (humans.length === 0) {
         clearTimers(room);
+        room.canvasOps = [];
+        room.messages = [];
+        room.savedScores.clear();
         rooms.delete(room.code);
         broadcastRoomsList();
         return;
@@ -377,7 +381,7 @@ function handleSocketDisconnect(ws) {
         room.ownerId = humans[0].id;
         addChat(room, `${humans[0].name} is now the room owner!`, 'owner');
       }
-      addChat(room, `${player.name} timed out from the room.`, 'warn');
+      addChat(room, `${player.name} timed out (1 min) from the room.`, 'warn');
       if (room.phase === 'drawing' && idx === room.drawerIndex) {
         if (room.drawerIndex >= room.players.length) room.drawerIndex = 0;
         finishTurn(room);
@@ -387,7 +391,7 @@ function handleSocketDisconnect(ws) {
       }
       broadcastRoomsList();
     }
-  }, 45000);
+  }, 60000);
 }
 
 function removePlayerFromRoom(ws, reason = 'left') {
@@ -406,10 +410,13 @@ function removePlayerFromRoom(ws, reason = 'left') {
     room.savedScores.set(`name:${removed.name.toLowerCase()}`, removed.score);
   }
 
-  // Clean up empty rooms (no human players left)
-  const humans = room.players.filter((p) => !p.isBot);
+  // Clean up empty rooms (no active human players left) -> zero server load
+  const humans = room.players.filter((p) => !p.isBot && !p.disconnected);
   if (humans.length === 0) {
     clearTimers(room);
+    room.canvasOps = [];
+    room.messages = [];
+    room.savedScores.clear();
     rooms.delete(room.code);
     broadcastRoomsList();
     return;
@@ -488,13 +495,14 @@ wss.on('connection', (ws) => {
       if (!targetRoom) {
         targetRoom = createRoom({
           isPrivate: false,
-          roomName: data.roomName,
+          roomName: data.roomName || 'Public Matchmaking',
           config: data.config || { modeId: 'classic', category: profile.category || 'All Categories', maxPlayers: 30 },
           ownerPlayer: player,
         });
+        targetRoom.isMatchmaking = true;
         targetRoom.phase = 'waiting';
         ws.roomCode = targetRoom.code;
-        addChat(targetRoom, `${player.name} opened Public Room #${targetRoom.code}. Waiting for real players...`, 'owner');
+        addChat(targetRoom, `${player.name} joined Public Online matchmaking. Waiting for players...`, 'owner');
         syncRoomState(targetRoom);
       } else {
         targetRoom.players.push(player);

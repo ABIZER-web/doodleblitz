@@ -163,6 +163,26 @@ export async function findOpenPublicRoom() {
   return list.find((r) => !r.isPrivate && r.playerCount < r.maxPlayers) || null;
 }
 
+export async function leaveSupabaseRoom({ roomCode, playerId }) {
+  if (!supabase || !roomCode || !playerId) return;
+  await supabase
+    .from('room_players')
+    .delete()
+    .eq('room_code', roomCode)
+    .eq('player_id', playerId);
+
+  const { data: remaining } = await supabase
+    .from('room_players')
+    .select('player_id')
+    .eq('room_code', roomCode)
+    .eq('disconnected', false);
+
+  if (!remaining || remaining.length === 0) {
+    // Shut & clear empty room from DB so zero dead rooms remain
+    await supabase.from('rooms').delete().eq('code', roomCode);
+  }
+}
+
 export async function recordLeaderboardEntry({ playerId, name, avatar, score, roundsPlayed }) {
   if (!supabase || !score || score <= 0) return;
   await supabase.from('leaderboard_entries').insert({

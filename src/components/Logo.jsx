@@ -30,7 +30,7 @@ export function Logo({ size = 'md' }) {
         ))}
       </div>
       <img
-        src="/logo-nobg.png"
+        src="/logo-nobg.png?v=4"
         alt=""
         aria-hidden="true"
         className={isLarge ? 'db-logo-nobg-lg' : 'db-logo-nobg-sm'}

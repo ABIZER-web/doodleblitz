@@ -57,6 +57,7 @@ import {
   createSupabaseRoom,
   joinSupabaseRoom,
   findOpenPublicRoom,
+  updateSupabaseRoomMeta,
   leaveSupabaseRoom,
   getGlobalServerCapacity,
   isTablesAvailable,
@@ -795,6 +796,8 @@ export default function App() {
     setIsOnline(true);
     setNetworkState('online');
     setRoomCode(roomRow.code);
+    setLobbyIsPrivate(Boolean(roomRow.is_private));
+    if (roomRow.name) setCustomRoomName(roomRow.name);
     setMyOnlineId(myId);
     setOnlineOwnerId(roomRow.owner_id);
     setOnlineDrawerId(roomRow.drawer_id || roomRow.owner_id);
@@ -1291,23 +1294,14 @@ export default function App() {
     setTimeout(() => setLoadingText(''), 900);
 
     if (hasSupabase && sbChannelRef.current && supabase) {
-      if (isTablesAvailable()) {
-        await supabase
-          .from('rooms')
-          .update({
-            name: (customRoomName || '').trim() || (lobbyIsPrivate ? `Private Room #${roomCode}` : `Public Room #${roomCode}`),
-            phase: 'round_intro',
-            round: 1,
-            mode_id: config.modeId,
-            draw_time: config.drawTime,
-            rounds: config.rounds,
-            max_hints: config.maxHints,
-            max_players: config.maxPlayers,
-            category: config.category,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('code', roomCode);
-      }
+      const finalName = (customRoomName || '').trim() || (lobbyIsPrivate ? `Private Room #${roomCode}` : `Public Room #${roomCode}`);
+      await updateSupabaseRoomMeta(roomCode, {
+        name: finalName,
+        maxPlayers: config.maxPlayers,
+        modeId: config.modeId,
+        totalRounds: config.rounds,
+        phase: 'round_intro',
+      });
       broadcastSb('game_sync', {
         phase: 'round_intro',
         round: 1,
@@ -2402,10 +2396,16 @@ export default function App() {
                     : 'Waiting for your friends to join...'}
                 </div>
               </div>
-              <button type="button" className="db-room-pill" onClick={copyRoomInviteLink}>
-                {copiedInvite ? <Check size={14} /> : <Copy size={14} />}
-                Code: {roomCode}
-              </button>
+              {lobbyIsPrivate ? (
+                <button type="button" className="db-room-pill" onClick={copyRoomInviteLink}>
+                  {copiedInvite ? <Check size={14} /> : <Copy size={14} />}
+                  Code: {roomCode}
+                </button>
+              ) : (
+                <span className="db-room-pill">
+                  <Unlock size={14} /> Public Room • Name Only
+                </span>
+              )}
             </div>
 
             <div className="db-modes-grid">
@@ -2435,12 +2435,24 @@ export default function App() {
                     maxLength={28}
                     placeholder="Enter room name..."
                     value={customRoomName}
-                    onChange={(e) => setCustomRoomName(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCustomRoomName(val);
+                      if (hasSupabase && roomCode) {
+                        updateSupabaseRoomMeta(roomCode, { name: val.trim() || (lobbyIsPrivate ? `Private Room #${roomCode}` : `Public Room #${roomCode}`) });
+                      }
+                    }}
                   />
                   <button
                     type="button"
                     className="db-premade-dice"
-                    onClick={() => setCustomRoomName(pickPremadeRoomName())}
+                    onClick={() => {
+                      const nextName = pickPremadeRoomName();
+                      setCustomRoomName(nextName);
+                      if (hasSupabase && roomCode) {
+                        updateSupabaseRoomMeta(roomCode, { name: nextName });
+                      }
+                    }}
                     title="Pick a pre-made room name"
                   >
                     <Dices size={16} />
@@ -2460,20 +2472,22 @@ export default function App() {
                 </select>
               </label>
 
-              <label className="db-field">
-                <span>{lobbyIsPrivate ? 'Private Room Code' : 'Room Tag'}</span>
-                <input
-                  type="text"
-                  className="db-input"
-                  maxLength={12}
-                  value={customRoomCode}
-                  onChange={(e) => {
-                    const v = e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-                    setCustomRoomCode(v);
-                    if (!isOnline) setRoomCode(v || makeRandomCode());
-                  }}
-                />
-              </label>
+              {lobbyIsPrivate && (
+                <label className="db-field">
+                  <span>Private Room Code</span>
+                  <input
+                    type="text"
+                    className="db-input"
+                    maxLength={12}
+                    value={customRoomCode}
+                    onChange={(e) => {
+                      const v = e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+                      setCustomRoomCode(v);
+                      if (!isOnline) setRoomCode(v || makeRandomCode());
+                    }}
+                  />
+                </label>
+              )}
 
               <label className="db-field">
                 <span>Drawtime (seconds)</span>
@@ -2563,10 +2577,12 @@ export default function App() {
             )}
 
             <div className="db-lobby-footer">
-              <button type="button" className="db-btn db-btn-blue" onClick={copyRoomInviteLink}>
-                {copiedInvite ? <Check size={17} /> : <Copy size={17} />}
-                {copiedInvite ? 'Copied Link!' : 'Copy Invite Link'}
-              </button>
+              {lobbyIsPrivate && (
+                <button type="button" className="db-btn db-btn-blue" onClick={copyRoomInviteLink}>
+                  {copiedInvite ? <Check size={17} /> : <Copy size={17} />}
+                  {copiedInvite ? 'Copied Link!' : 'Copy Invite Link'}
+                </button>
+              )}
               <button type="button" className="db-btn db-btn-green db-btn-lg" onClick={handleStartFromLobby}>
                 <Play size={18} fill="currentColor" /> Start!
               </button>
@@ -2605,11 +2621,17 @@ export default function App() {
             />
 
             <div className="db-header-right">
-              {!isMatchmaking && (
+              {!isMatchmaking && lobbyIsPrivate && (
                 <button type="button" className="db-room-pill" onClick={copyRoomInviteLink} title="Click to copy invite link">
                   {copiedInvite ? <Check size={13} /> : <Copy size={13} />}
                   {roomCode}
                 </button>
+              )}
+              {!isMatchmaking && !lobbyIsPrivate && (
+                <span className="db-room-pill" title="Public Room">
+                  <Unlock size={13} />
+                  {customRoomName || 'Public Room'}
+                </span>
               )}
               <button type="button" className="db-icon-btn-light" onClick={toggleFullscreen} title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}>
                 {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}

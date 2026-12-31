@@ -313,11 +313,21 @@ export async function joinSupabaseRoom({ code, targetRoomId, profile, playerId }
   if (!localPresenceRooms.has(clean) && !presenceSubscribed) {
     await new Promise((r) => setTimeout(r, 800));
   }
-  const pRoom = localPresenceRooms.get(clean);
+  const rawLower = (code || '').trim().toLowerCase();
+  let pRoom = localPresenceRooms.get(clean);
+  if (!pRoom && rawLower) {
+    for (const r of localPresenceRooms.values()) {
+      if (!r.isPrivate && r.name && r.name.trim().toLowerCase() === rawLower) {
+        pRoom = r;
+        break;
+      }
+    }
+  }
   if (pRoom) {
+    const resolvedCode = pRoom.realCode || pRoom.code || clean;
     return {
       room: {
-        code: clean,
+        code: resolvedCode,
         name: pRoom.name,
         is_private: pRoom.isPrivate,
         owner_id: pRoom.ownerId || null,
@@ -356,6 +366,36 @@ export async function joinSupabaseRoom({ code, targetRoomId, profile, playerId }
   }
 
   return { error: `Wrong or unknown room code "${clean}"!` };
+}
+
+export async function updateSupabaseRoomMeta(code, patch) {
+  if (!supabase || !code) return;
+  const existing = localPresenceRooms.get(code);
+  if (existing) {
+    const updated = { ...existing, ...patch };
+    localPresenceRooms.set(code, updated);
+    pendingTrackSummary = updated;
+    if (presenceSubscribed) {
+      presenceChannel?.track(updated);
+    }
+  }
+  if (tablesAvailable !== false) {
+    try {
+      await supabase
+        .from('rooms')
+        .update({
+          ...(patch.name !== undefined ? { name: patch.name } : {}),
+          ...(patch.maxPlayers !== undefined ? { max_players: patch.maxPlayers } : {}),
+          ...(patch.modeId !== undefined ? { mode_id: patch.modeId } : {}),
+          ...(patch.totalRounds !== undefined ? { rounds: patch.totalRounds } : {}),
+          ...(patch.phase !== undefined ? { phase: patch.phase } : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('code', code);
+    } catch {
+      // ignore
+    }
+  }
 }
 
 export async function findOpenPublicRoom() {

@@ -33,7 +33,7 @@ import { Avatar } from './components/Avatar';
 import { AnimatedTimer } from './components/AnimatedTimer';
 import { WordHintBar } from './components/WordHintBar';
 import { DrawingPad } from './components/DrawingPad';
-import { BackWarningModal, SettingsModal } from './components/Modals';
+import { BackWarningModal, SettingsModal, DEFAULT_HOTKEYS } from './components/Modals';
 import { LoadingScreen } from './components/LoadingScreen';
 import {
   AVATAR_COLORS,
@@ -184,6 +184,23 @@ export default function App() {
   const [volume, setVolume] = useState(0.7);
   const [muted, setMuted] = useState(false);
   const [showHintLetters, setShowHintLetters] = useState(true);
+  const [hotkeys, setHotkeys] = useState(() => {
+    try {
+      const raw = localStorage.getItem('doodleblitz_hotkeys');
+      return raw ? { ...DEFAULT_HOTKEYS, ...JSON.parse(raw) } : DEFAULT_HOTKEYS;
+    } catch {
+      return DEFAULT_HOTKEYS;
+    }
+  });
+
+  const handleHotkeysChange = useCallback((next) => {
+    setHotkeys(next);
+    try {
+      localStorage.setItem('doodleblitz_hotkeys', JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  }, []);
 
   // Player Profile
   const [playerName, setPlayerName] = useState('Player');
@@ -2170,6 +2187,7 @@ export default function App() {
                 ratingGiven={ratingGiven}
                 onRate={handleRate}
                 overlay={renderOverlay()}
+                hotkeys={hotkeys}
                 onStroke={(pts, color, size) => {
                   if (hasSupabase && sbChannelRef.current) {
                     broadcastSb('draw_stroke', { pts, color, size });
@@ -2304,6 +2322,8 @@ export default function App() {
         onToggleMute={() => setMuted((m) => !m)}
         showHintLetters={showHintLetters}
         onToggleHintLetters={() => setShowHintLetters((v) => !v)}
+        hotkeys={hotkeys}
+        onChangeHotkeys={handleHotkeysChange}
       />
 
       {/* LOCKED PRIVATE ROOM CODE MODAL */}

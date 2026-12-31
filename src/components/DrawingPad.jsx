@@ -120,6 +120,7 @@ export const DrawingPad = forwardRef(function DrawingPad(
     onStroke,
     onFill,
     onClearCanvas,
+    hotkeys = { brush: 'b', marker: 'm', fill: 'f', eraser: 'e', undo: 'u', clear: 'c' },
   },
   ref
 ) {
@@ -199,27 +200,27 @@ export const DrawingPad = forwardRef(function DrawingPad(
     syncHistoryFlags();
   }, [syncHistoryFlags]);
 
-  // Keyboard shortcuts while drawing
+  // Keyboard shortcuts while drawing (respects customized hotkeys)
   useEffect(() => {
     if (!canDraw) return;
     const onKey = (e) => {
       const tag = document.activeElement?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea') return;
       const k = e.key.toLowerCase();
-      if (k === 'b') setTool('brush');
-      else if (k === 'f') setTool('fill');
-      else if (k === 'e') setTool('eraser');
-      else if (k === 'm') setTool('marker');
-      else if (k === 'u' || (e.ctrlKey && k === 'z')) {
+      if (k === (hotkeys.brush || 'b').toLowerCase()) setTool('brush');
+      else if (k === (hotkeys.fill || 'f').toLowerCase()) setTool('fill');
+      else if (k === (hotkeys.eraser || 'e').toLowerCase()) setTool('eraser');
+      else if (k === (hotkeys.marker || 'm').toLowerCase()) setTool('marker');
+      else if (k === (hotkeys.undo || 'u').toLowerCase() || (e.ctrlKey && k === 'z')) {
         e.preventDefault();
         handleUndo();
-      } else if (k === 'c' && !e.ctrlKey) {
+      } else if (k === (hotkeys.clear || 'c').toLowerCase() && !e.ctrlKey) {
         clearToWhite(true, true);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [canDraw, handleUndo, clearToWhite]);
+  }, [canDraw, hotkeys, handleUndo, clearToWhite]);
 
   useImperativeHandle(ref, () => ({
     clear: () => clearToWhite(false),
@@ -519,7 +520,7 @@ export const DrawingPad = forwardRef(function DrawingPad(
               type="button"
               className={`db-tool-btn ${tool === 'brush' ? 'active' : ''}`}
               onClick={() => setTool('brush')}
-              title="Brush (B)"
+              title={`Brush (${(hotkeys.brush || 'b').toUpperCase()})`}
             >
               <Brush size={18} />
             </button>
@@ -527,7 +528,7 @@ export const DrawingPad = forwardRef(function DrawingPad(
               type="button"
               className={`db-tool-btn ${tool === 'marker' ? 'active' : ''}`}
               onClick={() => setTool('marker')}
-              title="Marker (M)"
+              title={`Marker (${(hotkeys.marker || 'm').toUpperCase()})`}
             >
               <Highlighter size={18} />
             </button>
@@ -535,7 +536,7 @@ export const DrawingPad = forwardRef(function DrawingPad(
               type="button"
               className={`db-tool-btn ${tool === 'fill' ? 'active' : ''}`}
               onClick={() => setTool('fill')}
-              title="Bucket Fill (F)"
+              title={`Bucket Fill (${(hotkeys.fill || 'f').toUpperCase()})`}
             >
               <PaintBucket size={18} />
             </button>
@@ -543,7 +544,7 @@ export const DrawingPad = forwardRef(function DrawingPad(
               type="button"
               className={`db-tool-btn ${tool === 'eraser' ? 'active' : ''}`}
               onClick={() => setTool('eraser')}
-              title="Eraser (E)"
+              title={`Eraser (${(hotkeys.eraser || 'e').toUpperCase()})`}
             >
               <Eraser size={18} />
             </button>
@@ -555,7 +556,7 @@ export const DrawingPad = forwardRef(function DrawingPad(
               className="db-tool-btn"
               onClick={handleUndo}
               disabled={!canUndo}
-              title="Undo (U)"
+              title={`Undo (${(hotkeys.undo || 'u').toUpperCase()})`}
             >
               <Undo2 size={18} />
             </button>
@@ -572,7 +573,7 @@ export const DrawingPad = forwardRef(function DrawingPad(
               type="button"
               className="db-tool-btn db-tool-danger"
               onClick={() => clearToWhite(true, true)}
-              title="Clear Canvas (C)"
+              title={`Clear Canvas (${(hotkeys.clear || 'c').toUpperCase()})`}
             >
               <Trash2 size={18} />
             </button>

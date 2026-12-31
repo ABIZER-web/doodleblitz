@@ -2199,6 +2199,50 @@ body,
   border-radius: 12px;
 }
 
+.db-hotkeys-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.db-hotkeys-head .db-btn-sm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.74rem;
+  padding: 4px 8px;
+}
+
+.db-hotkey-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 5px 7px;
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #1e293b;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.db-hotkey-btn:hover {
+  border-color: #3b82f6;
+  background: #eff6ff;
+}
+
+.db-hotkey-btn.listening {
+  border-color: #2563eb;
+  background: #dbeafe;
+  color: #1d4ed8;
+  animation: dbDrawerGlow 1s infinite;
+}
+
 .db-hotkeys-title {
   display: flex;
   align-items: center;

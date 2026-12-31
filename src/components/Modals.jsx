@@ -1,6 +1,24 @@
-import React from 'react';
-import { AlertTriangle, Volume2, VolumeX, X, Keyboard, Sparkles } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertTriangle, Volume2, VolumeX, X, Keyboard, Sparkles, RotateCcw } from 'lucide-react';
 import { ALL_WORDS } from '../data/words';
+
+export const DEFAULT_HOTKEYS = {
+  brush: 'b',
+  marker: 'm',
+  fill: 'f',
+  eraser: 'e',
+  undo: 'u',
+  clear: 'c',
+};
+
+const HOTKEY_LABELS = [
+  { key: 'brush', label: 'Brush' },
+  { key: 'marker', label: 'Marker' },
+  { key: 'fill', label: 'Bucket Fill' },
+  { key: 'eraser', label: 'Eraser' },
+  { key: 'undo', label: 'Undo' },
+  { key: 'clear', label: 'Clear' },
+];
 
 export function BackWarningModal({ isOpen, onStay, onLeave, contextLabel = 'the game' }) {
   if (!isOpen) return null;
@@ -36,7 +54,45 @@ export function SettingsModal({
   onToggleMute,
   showHintLetters,
   onToggleHintLetters,
+  hotkeys = DEFAULT_HOTKEYS,
+  onChangeHotkeys,
 }) {
+  const [listeningAction, setListeningAction] = useState(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setListeningAction(null);
+      return;
+    }
+    if (!listeningAction) return;
+
+    const onKeyDown = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        setListeningAction(null);
+        return;
+      }
+      const k = e.key.toLowerCase();
+      if (k.length !== 1 || !/^[a-z0-9]$/.test(k)) return;
+
+      const updated = { ...hotkeys };
+      const prevKey = updated[listeningAction];
+      // Swap if another action already uses this key
+      for (const action of Object.keys(updated)) {
+        if (action !== listeningAction && updated[action] === k) {
+          updated[action] = prevKey;
+        }
+      }
+      updated[listeningAction] = k;
+      onChangeHotkeys?.(updated);
+      setListeningAction(null);
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [isOpen, listeningAction, hotkeys, onChangeHotkeys]);
+
   if (!isOpen) return null;
   return (
     <div className="db-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-title">
@@ -84,16 +140,38 @@ export function SettingsModal({
           </div>
 
           <div className="db-hotkeys-box">
-            <div className="db-hotkeys-title">
-              <Keyboard size={16} /> Drawing Hotkeys
+            <div className="db-hotkeys-head">
+              <div className="db-hotkeys-title" style={{ marginBottom: 0 }}>
+                <Keyboard size={16} /> Drawing Hotkeys (Click to Customize)
+              </div>
+              <button
+                type="button"
+                className="db-btn-sm"
+                onClick={() => {
+                  setListeningAction(null);
+                  onChangeHotkeys?.({ ...DEFAULT_HOTKEYS });
+                }}
+                title="Reset hotkeys to default"
+              >
+                <RotateCcw size={12} /> Reset
+              </button>
             </div>
             <div className="db-hotkeys-grid">
-              <span><kbd>B</kbd> Brush</span>
-              <span><kbd>M</kbd> Marker</span>
-              <span><kbd>F</kbd> Bucket Fill</span>
-              <span><kbd>E</kbd> Eraser</span>
-              <span><kbd>U</kbd> Undo</span>
-              <span><kbd>C</kbd> Clear</span>
+              {HOTKEY_LABELS.map(({ key, label }) => {
+                const isListening = listeningAction === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`db-hotkey-btn ${isListening ? 'listening' : ''}`}
+                    onClick={() => setListeningAction(isListening ? null : key)}
+                    title={`Click to rebind ${label}`}
+                  >
+                    <kbd>{isListening ? '...' : (hotkeys[key] || '').toUpperCase()}</kbd>
+                    <span>{isListening ? 'Press key' : label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

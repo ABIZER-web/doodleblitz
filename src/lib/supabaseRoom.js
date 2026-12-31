@@ -2,6 +2,22 @@ import { supabase } from './supabase';
 
 export const MAX_SERVER_PLAYERS = 100;
 
+// Cached check so we don't spam 404 REST requests if SQL schema hasn't been run yet
+let tablesAvailable = null; // null = unknown, true = ready, false = use Realtime Presence only
+
+function handleTableError(error) {
+  if (!error) return false;
+  if (
+    error.code === 'PGRST205' ||
+    error.status === 404 ||
+    (error.message && error.message.includes('Could not find the table'))
+  ) {
+    tablesAvailable = false;
+    return true;
+  }
+  return false;
+}
+
 // In-memory Realtime Presence registry fallback when SQL tables aren't provisioned yet
 let presenceChannel = null;
 const localPresenceRooms = new Map(); // code -> room summary
@@ -32,34 +48,39 @@ function ensurePresenceRegistry(onUpdate) {
 
 export async function getGlobalServerCapacity() {
   if (!supabase) return { activePlayers: 0, maxCapacity: MAX_SERVER_PLAYERS, estWaitSec: 30 };
-  try {
-    const { count, error } = await supabase
-      .from('room_players')
-      .select('*', { count: 'exact', head: true })
-      .eq('disconnected', false);
+  if (tablesAvailable !== false) {
+    try {
+      const { count, error } = await supabase
+        .from('room_players')
+        .select('*', { count: 'exact', head: true })
+        .eq('disconnected', false);
 
-    if (!error && typeof count === 'number') {
-      const { data: activeRooms } = await supabase
-        .from('rooms')
-        .select('round, rounds, draw_time, phase')
-        .neq('phase', 'game_over')
-        .limit(25);
-      let minRemaining = 90;
-      if (activeRooms && activeRooms.length > 0) {
-        for (const r of activeRooms) {
-          const remRounds = Math.max(0, (r.rounds || 3) - (r.round || 1));
-          const est = Math.round((r.draw_time || 60) * 0.5) + remRounds * (r.draw_time || 60);
-          if (est < minRemaining) minRemaining = est;
+      if (error) {
+        handleTableError(error);
+      } else if (typeof count === 'number') {
+        tablesAvailable = true;
+        const { data: activeRooms } = await supabase
+          .from('rooms')
+          .select('round, rounds, draw_time, phase')
+          .neq('phase', 'game_over')
+          .limit(25);
+        let minRemaining = 90;
+        if (activeRooms && activeRooms.length > 0) {
+          for (const r of activeRooms) {
+            const remRounds = Math.max(0, (r.rounds || 3) - (r.round || 1));
+            const est = Math.round((r.draw_time || 60) * 0.5) + remRounds * (r.draw_time || 60);
+            if (est < minRemaining) minRemaining = est;
+          }
         }
+        return {
+          activePlayers: count,
+          maxCapacity: MAX_SERVER_PLAYERS,
+          estWaitSec: Math.max(10, Math.min(300, minRemaining)),
+        };
       }
-      return {
-        activePlayers: count,
-        maxCapacity: MAX_SERVER_PLAYERS,
-        estWaitSec: Math.max(10, Math.min(300, minRemaining)),
-      };
+    } catch {
+      // Fallback to presence count
     }
-  } catch {
-    // Fallback to presence count
   }
 
   let total = 0;
@@ -71,44 +92,49 @@ export async function getGlobalServerCapacity() {
 
 export async function fetchLiveRooms() {
   if (!supabase) return [];
-  try {
-    const { data: rooms, error } = await supabase
-      .from('rooms')
-      .select('code, name, is_private, max_players, mode_id, round, rounds, phase, updated_at')
-      .neq('phase', 'game_over')
-      .order('updated_at', { ascending: false })
-      .limit(200);
+  if (tablesAvailable !== false) {
+    try {
+      const { data: rooms, error } = await supabase
+        .from('rooms')
+        .select('code, name, is_private, max_players, mode_id, round, rounds, phase, updated_at')
+        .neq('phase', 'game_over')
+        .order('updated_at', { ascending: false })
+        .limit(200);
 
-    if (!error && rooms) {
-      const codes = rooms.map((r) => r.code);
-      const counts = {};
-      if (codes.length > 0) {
-        const { data: players } = await supabase
-          .from('room_players')
-          .select('room_code')
-          .in('room_code', codes)
-          .eq('disconnected', false);
-        if (players) {
-          players.forEach((p) => {
-            counts[p.room_code] = (counts[p.room_code] || 0) + 1;
-          });
+      if (error) {
+        handleTableError(error);
+      } else if (rooms) {
+        tablesAvailable = true;
+        const codes = rooms.map((r) => r.code);
+        const counts = {};
+        if (codes.length > 0) {
+          const { data: players } = await supabase
+            .from('room_players')
+            .select('room_code')
+            .in('room_code', codes)
+            .eq('disconnected', false);
+          if (players) {
+            players.forEach((p) => {
+              counts[p.room_code] = (counts[p.room_code] || 0) + 1;
+            });
+          }
         }
+        return rooms.map((r) => ({
+          code: r.is_private ? null : r.code,
+          id: r.is_private ? `priv-${r.code}` : r.code,
+          name: r.name,
+          isPrivate: r.is_private,
+          playerCount: counts[r.code] || 0,
+          maxPlayers: r.max_players,
+          modeId: r.mode_id,
+          round: r.round,
+          totalRounds: r.rounds,
+          phase: r.phase,
+        }));
       }
-      return rooms.map((r) => ({
-        code: r.is_private ? null : r.code,
-        id: r.is_private ? `priv-${r.code}` : r.code,
-        name: r.name,
-        isPrivate: r.is_private,
-        playerCount: counts[r.code] || 0,
-        maxPlayers: r.max_players,
-        modeId: r.mode_id,
-        round: r.round,
-        totalRounds: r.rounds,
-        phase: r.phase,
-      }));
+    } catch {
+      // Fallback to Realtime Presence rooms
     }
-  } catch {
-    // Fallback to Realtime Presence rooms
   }
   return Array.from(localPresenceRooms.values());
 }
@@ -157,22 +183,27 @@ export async function createSupabaseRoom({ isPrivate, code, roomName, profile, c
     drawer_id: playerId,
   };
 
-  try {
-    const { error: roomErr } = await supabase.from('rooms').insert(roomRow);
-    if (!roomErr) {
-      await supabase.from('room_players').insert({
-        room_code: code,
-        player_id: playerId,
-        name: profile.name || 'Player',
-        avatar: { color: profile.color, eyes: profile.eyes, mouth: profile.mouth, hat: profile.hat },
-        score: 0,
-        is_owner: true,
-        disconnected: false,
-      });
-      return { room: roomRow };
+  if (tablesAvailable !== false) {
+    try {
+      const { error: roomErr } = await supabase.from('rooms').insert(roomRow);
+      if (roomErr) {
+        handleTableError(roomErr);
+      } else {
+        tablesAvailable = true;
+        await supabase.from('room_players').insert({
+          room_code: code,
+          player_id: playerId,
+          name: profile.name || 'Player',
+          avatar: { color: profile.color, eyes: profile.eyes, mouth: profile.mouth, hat: profile.hat },
+          score: 0,
+          is_owner: true,
+          disconnected: false,
+        });
+        return { room: roomRow };
+      }
+    } catch {
+      // Fallback to Realtime Presence room
     }
-  } catch {
-    // Fallback to Realtime Presence room
   }
 
   // Realtime Presence fallback (works even if SQL tables aren't created yet)
@@ -206,49 +237,54 @@ export async function joinSupabaseRoom({ code, targetRoomId, profile, playerId }
     }
   }
 
-  try {
-    const { data: room, error: roomErr } = await supabase
-      .from('rooms')
-      .select('*')
-      .eq('code', clean)
-      .maybeSingle();
-
-    if (!roomErr && room) {
-      const { data: existingPlayers } = await supabase
-        .from('room_players')
+  if (tablesAvailable !== false) {
+    try {
+      const { data: room, error: roomErr } = await supabase
+        .from('rooms')
         .select('*')
-        .eq('room_code', clean);
+        .eq('code', clean)
+        .maybeSingle();
 
-      const existingMe = (existingPlayers || []).find((p) => p.player_id === playerId);
-      const activeCount = (existingPlayers || []).filter((p) => !p.disconnected).length;
+      if (roomErr) {
+        handleTableError(roomErr);
+      } else if (room) {
+        tablesAvailable = true;
+        const { data: existingPlayers } = await supabase
+          .from('room_players')
+          .select('*')
+          .eq('room_code', clean);
 
-      if (!existingMe) {
-        const cap = await getGlobalServerCapacity();
-        if (cap.activePlayers >= MAX_SERVER_PLAYERS) {
-          return { serverFull: true, ...cap };
+        const existingMe = (existingPlayers || []).find((p) => p.player_id === playerId);
+        const activeCount = (existingPlayers || []).filter((p) => !p.disconnected).length;
+
+        if (!existingMe) {
+          const cap = await getGlobalServerCapacity();
+          if (cap.activePlayers >= MAX_SERVER_PLAYERS) {
+            return { serverFull: true, ...cap };
+          }
         }
-      }
-      if (!existingMe && activeCount >= room.max_players) {
-        return { error: `Room "${clean}" is full!` };
-      }
+        if (!existingMe && activeCount >= room.max_players) {
+          return { error: `Room "${clean}" is full!` };
+        }
 
-      await supabase.from('room_players').upsert(
-        {
-          room_code: clean,
-          player_id: playerId,
-          name: profile.name || 'Player',
-          avatar: { color: profile.color, eyes: profile.eyes, mouth: profile.mouth, hat: profile.hat },
-          score: existingMe ? existingMe.score : 0,
-          is_owner: existingMe ? existingMe.is_owner : room.owner_id === playerId,
-          disconnected: false,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'room_code,player_id' }
-      );
-      return { room, restoredScore: existingMe ? existingMe.score : 0 };
+        await supabase.from('room_players').upsert(
+          {
+            room_code: clean,
+            player_id: playerId,
+            name: profile.name || 'Player',
+            avatar: { color: profile.color, eyes: profile.eyes, mouth: profile.mouth, hat: profile.hat },
+            score: existingMe ? existingMe.score : 0,
+            is_owner: existingMe ? existingMe.is_owner : room.owner_id === playerId,
+            disconnected: false,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'room_code,player_id' }
+        );
+        return { room, restoredScore: existingMe ? existingMe.score : 0 };
+      }
+    } catch {
+      // Fallback to Realtime Presence room
     }
-  } catch {
-    // Fallback to Realtime Presence room
   }
 
   // Realtime Presence fallback

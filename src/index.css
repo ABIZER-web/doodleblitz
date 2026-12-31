@@ -1082,6 +1082,33 @@ body,
   border: 2px solid #1e293b;
 }
 
+.db-quick-colors {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.db-quick-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 2px solid #e2e8f0;
+  cursor: pointer;
+  transition: transform 0.12s, border-color 0.12s;
+}
+
+.db-quick-swatch.active {
+  border-color: #1e293b;
+  transform: scale(1.12);
+  box-shadow: 0 0 0 2px #93c5fd;
+}
+
+@media (max-width: 480px) {
+  .db-quick-colors .db-quick-swatch:nth-child(4) {
+    display: none;
+  }
+}
+
 .db-tool-divider {
   width: 1px;
   height: 24px;
@@ -2077,8 +2104,11 @@ body,
 }
 
 .db-msg-owner {
-  color: #ea580c;
+  background: #ffedd5;
+  color: #9a3412;
   font-weight: 800;
+  border-radius: 8px;
+  padding: 6px 10px;
 }
 
 .db-msg-drawing {

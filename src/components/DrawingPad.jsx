@@ -24,6 +24,7 @@ import { PALETTE_COLORS } from '../data/gameModes';
 const CANVAS_W = 800;
 const CANVAS_H = 540;
 const BRUSH_SIZES = [4, 9, 16, 26, 38];
+const QUICK_COLORS = ['#0f172a', '#2563eb', '#22c55e', '#f59e0b', '#ef4444'];
 
 function hexToRgba(hex) {
   const clean = hex.replace('#', '');
@@ -521,13 +522,30 @@ export const DrawingPad = forwardRef(function DrawingPad(
                 setPaletteOpen((v) => !v);
                 setSizeOpen(false);
               }}
-              title="Color Palette"
+              title="All Colors & Rainbow"
               style={{
                 background: isRainbow
                   ? 'conic-gradient(#ef4444, #f97316, #facc15, #22c55e, #3b82f6, #a855f7, #ef4444)'
                   : color,
               }}
             />
+
+            <div className="db-quick-colors">
+              {QUICK_COLORS.map((qc) => (
+                <button
+                  key={qc}
+                  type="button"
+                  className={`db-quick-swatch ${!isRainbow && color === qc ? 'active' : ''}`}
+                  style={{ backgroundColor: qc }}
+                  onClick={() => {
+                    setColor(qc);
+                    setIsRainbow(false);
+                    if (tool === 'eraser') setTool('brush');
+                  }}
+                  aria-label={`Quick color ${qc}`}
+                />
+              ))}
+            </div>
 
             <button
               type="button"

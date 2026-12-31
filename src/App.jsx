@@ -1802,10 +1802,10 @@ export default function App() {
 
                   <div className="db-customizer">
                     <div className="db-customizer-arrows">
+                      <button type="button" onClick={() => cycleAvatarPart('hat', AVATAR_HATS, -1)} title="Previous crown / hat"><ChevronLeft size={18} /></button>
                       <button type="button" onClick={() => cycleAvatarPart('eyes', AVATAR_EYES, -1)} title="Previous eyes"><ChevronLeft size={18} /></button>
                       <button type="button" onClick={() => cycleAvatarPart('mouth', AVATAR_MOUTHS, -1)} title="Previous mouth"><ChevronLeft size={18} /></button>
                       <button type="button" onClick={() => cycleAvatarPart('color', AVATAR_COLORS, -1)} title="Previous color"><ChevronLeft size={18} /></button>
-                      <button type="button" onClick={() => cycleAvatarPart('hat', AVATAR_HATS, -1)} title="Previous hat"><ChevronLeft size={18} /></button>
                     </div>
                     <div className="db-customizer-preview">
                       <Avatar {...avatar} size={86} />
@@ -1815,10 +1815,10 @@ export default function App() {
                       </button>
                     </div>
                     <div className="db-customizer-arrows">
+                      <button type="button" onClick={() => cycleAvatarPart('hat', AVATAR_HATS, 1)} title="Next crown / hat"><ChevronRight size={18} /></button>
                       <button type="button" onClick={() => cycleAvatarPart('eyes', AVATAR_EYES, 1)} title="Next eyes"><ChevronRight size={18} /></button>
                       <button type="button" onClick={() => cycleAvatarPart('mouth', AVATAR_MOUTHS, 1)} title="Next mouth"><ChevronRight size={18} /></button>
                       <button type="button" onClick={() => cycleAvatarPart('color', AVATAR_COLORS, 1)} title="Next color"><ChevronRight size={18} /></button>
-                      <button type="button" onClick={() => cycleAvatarPart('hat', AVATAR_HATS, 1)} title="Next hat"><ChevronRight size={18} /></button>
                     </div>
                   </div>
 

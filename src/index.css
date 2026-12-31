@@ -267,6 +267,9 @@ body,
 .db-select,
 .db-field select,
 .db-custom-words-box textarea {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   background: #ffffff;
   color: #0f172a;
   border: 2px solid #cbd5e1;

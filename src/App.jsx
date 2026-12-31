@@ -45,6 +45,7 @@ import {
 } from './data/gameModes';
 import {
   CATEGORY_NAMES,
+  CATEGORY_LABELS,
   levenshtein,
   pickRandomWords,
 } from './data/words';
@@ -1755,7 +1756,7 @@ export default function App() {
                       onChange={(e) => setConfig((c) => ({ ...c, category: e.target.value }))}
                     >
                       {CATEGORY_NAMES.map((cat) => (
-                        <option key={cat} value={cat}>{cat}</option>
+                        <option key={cat} value={cat}>{CATEGORY_LABELS[cat] || cat}</option>
                       ))}
                     </select>
                   </div>
@@ -2123,7 +2124,7 @@ export default function App() {
                   onChange={(e) => setConfig((c) => ({ ...c, category: e.target.value }))}
                 >
                   {CATEGORY_NAMES.map((cat) => (
-                    <option key={cat} value={cat}>{cat}</option>
+                    <option key={cat} value={cat}>{CATEGORY_LABELS[cat] || cat}</option>
                   ))}
                 </select>
               </label>

@@ -317,6 +317,24 @@ export { WORD_CATEGORIES, ALL_WORDS };
 
 export const CATEGORY_NAMES = ['All Categories', ...Object.keys(WORD_CATEGORIES)];
 
+export const CATEGORY_LABELS = {
+  'All Categories': 'All Categories',
+  Animals: 'Animals',
+  Food: 'Food & Drinks',
+  Objects: 'Everyday Objects',
+  Nature: 'Nature & Weather',
+  Places: 'Places & Landmarks',
+  Vehicles: 'Vehicles',
+  Professions: 'Professions',
+  SportsAndGames: 'Sports & Games',
+  Clothing: 'Clothing',
+  BodyAndHealth: 'Body & Health',
+  FantasyAndSciFi: 'Fantasy & Sci-Fi',
+  MusicAndArts: 'Music & Arts',
+  TechAndInternet: 'Tech & Internet',
+  ActionsAndConcepts: 'Actions & Concepts',
+};
+
 /**
  * Pick `count` unique random words from the selected category + optional custom words.
  */

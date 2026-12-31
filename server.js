@@ -208,12 +208,22 @@ function beginTurnSelection(room) {
       startDrawingTurn(room, pick);
     }, 1200);
   } else {
-    // Auto-pick if human doesn't pick within 14s
-    room.phaseTimer = setTimeout(() => {
-      if (room.phase === 'choosing') {
-        startDrawingTurn(room, choices[0]);
+    // Strictly 15 seconds to choose a word; auto-pick randomly if not chosen
+    let chooseSec = 15;
+    broadcast(room, { type: 'choose_timer', chooseTimeLeft: chooseSec });
+    room.tickTimer = setInterval(() => {
+      if (room.phase !== 'choosing') {
+        clearInterval(room.tickTimer);
+        return;
       }
-    }, 14000);
+      chooseSec -= 1;
+      broadcast(room, { type: 'choose_timer', chooseTimeLeft: Math.max(0, chooseSec) });
+      if (chooseSec <= 0) {
+        clearInterval(room.tickTimer);
+        const randomPick = choices[Math.floor(Math.random() * choices.length)];
+        startDrawingTurn(room, randomPick);
+      }
+    }, 1000);
   }
 }
 

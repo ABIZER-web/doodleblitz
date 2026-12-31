@@ -543,6 +543,12 @@ export default function App() {
         return;
       }
 
+      if (data.type === 'choose_timer') {
+        setChooseTimeLeft(Math.min(15, Math.max(0, data.chooseTimeLeft)));
+        if (data.chooseTimeLeft > 0 && data.chooseTimeLeft <= 5) sound.tick(true);
+        return;
+      }
+
       if (data.type === 'hint_reveal') {
         setRevealedIndices(new Set(data.revealedIndices || []));
         setHintsUsed(data.hintsUsed || 0);
@@ -1178,23 +1184,24 @@ export default function App() {
     return () => clearTimeout(t);
   }, [isOnline, screen, phase, beginTurnWordSelection]);
 
-  // Word selection countdown timer (15s -> auto-picks a random word)
+  // Strict 15-second word selection countdown timer (auto-picks randomly at 0)
   useEffect(() => {
     if (screen !== 'game' || phase !== 'choosing') return;
+    if (wsRef.current?.readyState === 1) return; // Server drives choose_timer when using local WS
     if (chooseTimeLeft <= 0) {
-      if (isUserDrawing && wordChoices.length > 0 && !isOnline) {
+      if (isUserDrawing && wordChoices.length > 0) {
         const randomPick = wordChoices[Math.floor(Math.random() * wordChoices.length)];
         startDrawingWithWord(randomPick);
       }
       return;
     }
     const t = setTimeout(() => {
-      const next = chooseTimeLeft - 1;
+      const next = Math.min(15, chooseTimeLeft - 1);
       setChooseTimeLeft(next);
       if (isUserDrawing && next > 0 && next <= 5) sound.tick(true);
     }, 1000);
     return () => clearTimeout(t);
-  }, [screen, phase, chooseTimeLeft, isUserDrawing, wordChoices, isOnline, startDrawingWithWord]);
+  }, [screen, phase, chooseTimeLeft, isUserDrawing, wordChoices, startDrawingWithWord]);
 
   useEffect(() => {
     if (isOnline || screen !== 'game' || phase !== 'choosing') return;

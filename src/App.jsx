@@ -1587,18 +1587,21 @@ export default function App() {
 
   const finishTurn = useCallback(() => {
     if (phase !== 'drawing') return;
+    const revealedWord = actualWordRef.current || currentWord;
     sound.roundEnd();
+    setCurrentWord(revealedWord);
     setPhase('turn_end');
-    addMessage(`The word was '${currentWord}'`, 'reveal');
+    addMessage(`The word was '${revealedWord}'`, 'reveal');
   }, [phase, currentWord, addMessage]);
 
   useEffect(() => {
     if (wsRef.current?.readyState === 1 || screen !== 'game' || phase !== 'drawing') return;
     if (!isRoomHost) return;
+    const realWord = actualWordRef.current || currentWord;
     if (timeLeft <= 0) {
       finishTurn();
       if (isSupabaseHost) {
-        broadcastSb('game_sync', { phase: 'turn_end', word: currentWord, turnPoints });
+        broadcastSb('game_sync', { phase: 'turn_end', word: realWord, turnPoints });
       }
       return;
     }
@@ -1610,14 +1613,14 @@ export default function App() {
 
       let nextRev = revealedIndices;
       let nextHints = hintsUsed;
-      if (config.maxHints > 0 && currentWord) {
+      if (config.maxHints > 0 && realWord) {
         const elapsed = config.drawTime - next;
         const interval = Math.floor(config.drawTime / (config.maxHints + 1));
         const expectedHints = Math.min(config.maxHints, Math.floor(elapsed / Math.max(8, interval)));
         if (expectedHints > hintsUsed) {
           const unrevealed = [];
-          for (let i = 0; i < currentWord.length; i++) {
-            const ch = currentWord[i];
+          for (let i = 0; i < realWord.length; i++) {
+            const ch = realWord[i];
             if (ch !== ' ' && ch !== '-' && !revealedIndices.has(i)) unrevealed.push(i);
           }
           if (unrevealed.length > 1) {

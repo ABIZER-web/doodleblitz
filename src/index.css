@@ -772,6 +772,7 @@ body,
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
   aspect-ratio: 16 / 9;
   max-height: 49dvh;
+  animation: dbCanvasEnter 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (min-width: 900px) {
@@ -851,6 +852,7 @@ body,
   font-family: 'Fredoka', sans-serif;
   font-size: 2.3rem;
   font-weight: 700;
+  animation: dbRoundZoom 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .db-round-sub {
@@ -881,12 +883,19 @@ body,
   font-size: 1.05rem;
   font-weight: 800;
   cursor: pointer;
-  transition: transform 0.12s, background 0.15s;
+  transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.15s, box-shadow 0.15s;
+  animation: dbPop 0.3s ease-out backwards;
 }
 
+.db-word-pill:nth-child(2) { animation-delay: 0.06s; }
+.db-word-pill:nth-child(3) { animation-delay: 0.12s; }
+.db-word-pill:nth-child(4) { animation-delay: 0.18s; }
+.db-word-pill:nth-child(5) { animation-delay: 0.24s; }
+
 .db-word-pill:hover {
-  transform: scale(1.06);
+  transform: translateY(-3px) scale(1.07);
   background: #e0f2fe;
+  box-shadow: 0 8px 20px rgba(56, 189, 248, 0.35);
 }
 
 .db-reveal-label {
@@ -928,6 +937,8 @@ body,
 
 .db-trophy-icon {
   color: #facc15;
+  animation: dbFloat 2.2s ease-in-out infinite;
+  filter: drop-shadow(0 4px 12px rgba(250, 204, 21, 0.45));
 }
 
 .db-podium-list {
@@ -1000,6 +1011,7 @@ body,
   background: #dbeafe;
   border-color: #2563eb;
   color: #1d4ed8;
+  transform: scale(1.08);
 }
 
 .db-tool-btn:disabled {
@@ -1037,6 +1049,7 @@ body,
   padding: 10px;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
   z-index: 20;
+  animation: dbPopoverUp 0.18s ease-out;
 }
 
 .db-palette-grid {
@@ -1578,7 +1591,12 @@ body,
 .db-player-row.is-drawing {
   border-color: #3b82f6;
   background: #eff6ff;
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+  animation: dbDrawerGlow 1.8s ease-in-out infinite;
+}
+
+.db-player-row.guessed {
+  background: #dcfce7;
+  animation: dbGuessedFlash 0.45s ease-out;
 }
 
 .db-player-row.guessed {
@@ -1984,4 +2002,29 @@ body,
 @keyframes dbSlideIn {
   0% { opacity: 0; transform: translateY(6px); }
   100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes dbCanvasEnter {
+  0% { opacity: 0; transform: scale(0.97); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes dbRoundZoom {
+  0% { opacity: 0; transform: scale(0.65); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes dbPopoverUp {
+  0% { opacity: 0; transform: translate(-50%, 8px) scale(0.95); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+@keyframes dbDrawerGlow {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.22); }
+  50% { box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.45); }
+}
+
+@keyframes dbGuessedFlash {
+  0% { transform: scale(1.03); background: #86efac; }
+  100% { transform: scale(1); background: #dcfce7; }
 }

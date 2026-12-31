@@ -1027,10 +1027,33 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const pathMatch = window.location.pathname.match(/^\/room\/([A-Za-z0-9_-]+)/);
     const urlRoom = pathMatch?.[1] || params.get('room');
+    const urlName = params.get('name');
     if (urlRoom) {
       const clean = urlRoom.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 12);
       if (clean) {
         setJoinCodeInput(clean);
+        if (urlName) setCustomRoomName(urlName);
+        if (hasSupabase) {
+          const pid = getPersistentPlayerId();
+          setLoadingText(`Joining ${urlName || `Room #${clean}`}...`);
+          joinSupabaseRoom({ code: clean, profile: getProfilePayload(), playerId: pid }).then((res) => {
+            setLoadingText('');
+            if (res.serverFull) {
+              setQueueState({ ...res, queuePosition: 1, retryFn: () => window.location.reload() });
+              return;
+            }
+            if (res.error) {
+              setRoomError(res.error);
+              pushPopup(res.error);
+              return;
+            }
+            if (res.room) {
+              if (urlName && !res.room.name) res.room.name = urlName;
+              connectSupabaseRoom(res.room, pid);
+            }
+          });
+          return;
+        }
         const sess = loadSavedSession();
         connectWsAndSend(
           {
@@ -1317,9 +1340,12 @@ export default function App() {
           modeId: config.modeId,
           drawTime: config.drawTime,
           rounds: config.rounds,
+          wordCount: config.wordCount,
           maxHints: config.maxHints,
           maxPlayers: config.maxPlayers,
           category: config.category,
+          customWordsText: config.customWordsText,
+          customOnly: config.customOnly,
         },
       });
       setPhase('round_intro');
@@ -1808,12 +1834,14 @@ export default function App() {
   // Copy Invite Link (used by button AND clicking on (You) in players list)
   const copyRoomInviteLink = useCallback(() => {
     const code = roomCode || customRoomCode || 'LOBBY';
-    const url = `${window.location.origin}/?room=${code}`;
+    const url = lobbyIsPrivate
+      ? `${window.location.origin}/room/${code}`
+      : `${window.location.origin}/room/${code}?name=${encodeURIComponent((customRoomName || 'Public Room').trim())}`;
     navigator.clipboard?.writeText(url).catch(() => {});
     setCopiedInvite(true);
-    pushPopup(`Link copied! Code: ${code}`);
+    pushPopup(lobbyIsPrivate ? `Link copied! Code: ${code}` : `Share link copied for "${customRoomName || 'Public Room'}"!`);
     setTimeout(() => setCopiedInvite(false), 2000);
-  }, [roomCode, customRoomCode, pushPopup]);
+  }, [roomCode, customRoomCode, customRoomName, lobbyIsPrivate, pushPopup]);
 
   // Report / Vote-Kick Player (Majority Vote)
   const handleVoteKick = (target) => {
@@ -2629,6 +2657,60 @@ export default function App() {
               />
             </div>
 
+            <div className="db-waiting-panel" style={{ marginTop: 14, padding: 14, borderRadius: 14, background: 'rgba(15, 23, 42, 0.55)', border: '1px solid rgba(148, 163, 184, 0.2)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+                <strong style={{ fontSize: '0.92rem', color: '#e2e8f0' }}>
+                  Waiting Room • Players Joined ({players.length}/{config.maxPlayers})
+                </strong>
+                <span style={{ fontSize: '0.78rem', color: players.length >= 2 ? '#4ade80' : '#fbbf24', fontWeight: 700 }}>
+                  {players.length >= 2 ? 'Ready to start!' : 'Need at least 2 players'}
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                {players.map((p) => (
+                  <div
+                    key={p.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '6px 10px',
+                      borderRadius: 10,
+                      background: 'rgba(30, 41, 59, 0.85)',
+                      border: p.isYou ? '1px solid #38bdf8' : '1px solid rgba(148, 163, 184, 0.18)',
+                    }}
+                  >
+                    <Avatar avatar={p} size={26} />
+                    <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#f8fafc' }}>
+                      {p.name}
+                      {p.isYou ? ' (You)' : ''}
+                    </span>
+                    {p.isOwner && <Crown size={13} color="#fbbf24" />}
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <input
+                  type="text"
+                  readOnly
+                  className="db-input"
+                  style={{ flex: 1, minWidth: 200, fontSize: '0.8rem', opacity: 0.9 }}
+                  value={
+                    lobbyIsPrivate
+                      ? `${window.location.origin}/room/${roomCode}`
+                      : `${window.location.origin}/room/${roomCode}?name=${encodeURIComponent((customRoomName || 'Public Room').trim())}`
+                  }
+                  onClick={(e) => e.target.select()}
+                />
+                <button type="button" className="db-btn db-btn-blue" onClick={copyRoomInviteLink}>
+                  {copiedInvite ? <Check size={16} /> : <Copy size={16} />}
+                  {copiedInvite ? 'Copied!' : 'Copy Share Link'}
+                </button>
+              </div>
+            </div>
+
             {lobbyError && (
               <div className="db-lobby-error">
                 {lobbyError}
@@ -2636,12 +2718,10 @@ export default function App() {
             )}
 
             <div className="db-lobby-footer">
-              {lobbyIsPrivate && (
-                <button type="button" className="db-btn db-btn-blue" onClick={copyRoomInviteLink}>
-                  {copiedInvite ? <Check size={17} /> : <Copy size={17} />}
-                  {copiedInvite ? 'Copied Link!' : 'Copy Invite Link'}
-                </button>
-              )}
+              <button type="button" className="db-btn db-btn-blue" onClick={copyRoomInviteLink}>
+                {copiedInvite ? <Check size={17} /> : <Copy size={17} />}
+                {copiedInvite ? 'Copied Link!' : 'Copy Share Link'}
+              </button>
               <button type="button" className="db-btn db-btn-green db-btn-lg" onClick={handleStartFromLobby}>
                 <Play size={18} fill="currentColor" /> Start!
               </button>

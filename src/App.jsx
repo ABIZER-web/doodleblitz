@@ -923,6 +923,13 @@ export default function App() {
         if (payload.hintsUsed !== undefined) setHintsUsed(payload.hintsUsed);
         if (payload.guessedIds) setGuessedIds(new Set(payload.guessedIds));
         if (payload.turnPoints) setTurnPoints(payload.turnPoints);
+        if (payload.scores) {
+          setPlayers((prev) =>
+            prev
+              .map((p) => (payload.scores[p.id] !== undefined ? { ...p, score: payload.scores[p.id] } : p))
+              .sort((a, b) => (b.score || 0) - (a.score || 0))
+          );
+        }
         if (payload.clearCanvas) canvasRef.current?.clear();
       })
       .on('broadcast', { event: 'word_picked' }, ({ payload }) => {
@@ -1599,11 +1606,63 @@ export default function App() {
     return () => clearInterval(interval);
   });
 
+  // Handle drawer leaving or room dropping below 2 players mid-turn:
+  // Reveal word, award no scores for the aborted turn, and pass turn to next player (or wait if < 2 players)
+  useEffect(() => {
+    if (!isSupabaseHost || !isRoomHost || screen !== 'game') return;
+    if (phase !== 'round_intro' && phase !== 'choosing' && phase !== 'drawing') return;
+    if (players.length === 0) return;
+
+    const drawerStillHere = onlineDrawerId && players.some((p) => p.id === onlineDrawerId);
+    if (players.length < 2 || !drawerStillHere) {
+      const revealed = actualWordRef.current || currentWord || '';
+      const revertedScores = {};
+      setPlayers((prev) => {
+        const next = prev.map((p) => {
+          const s = Math.max(0, (p.score || 0) - (turnPoints[p.id] || 0));
+          revertedScores[p.id] = s;
+          return { ...p, score: s };
+        });
+        return next.sort((a, b) => b.score - a.score);
+      });
+      setTurnPoints({});
+      setCurrentWord(revealed);
+      actualWordRef.current = '';
+
+      if (players.length < 2) {
+        const msg = {
+          id: `${Date.now()}`,
+          text: revealed
+            ? `Player left! The word was "${revealed}". Waiting for players...`
+            : 'Player left! Waiting for another player to join...',
+          type: 'system',
+        };
+        addMessage(msg.text, 'system');
+        broadcastSb('chat', msg);
+        setPhase('waiting');
+        broadcastSb('game_sync', { phase: 'waiting', word: revealed, turnPoints: {}, scores: revertedScores });
+      } else {
+        const msg = {
+          id: `${Date.now()}`,
+          text: revealed
+            ? `Drawer left the room! The word was "${revealed}". Next player's turn!`
+            : `Drawer left the room! Moving to next player...`,
+          type: 'system',
+        };
+        addMessage(msg.text, 'system');
+        broadcastSb('chat', msg);
+        setPhase('turn_end');
+        broadcastSb('game_sync', { phase: 'turn_end', word: revealed, turnPoints: {}, scores: revertedScores });
+      }
+    }
+  }, [isSupabaseHost, isRoomHost, screen, phase, players, onlineDrawerId, currentWord, turnPoints, addMessage, broadcastSb]);
+
   useEffect(() => {
     if (wsRef.current?.readyState === 1 || screen !== 'game' || phase !== 'turn_end') return;
     if (!isRoomHost) return;
     const t = setTimeout(() => {
-      const nextDrawer = drawerIndex + 1;
+      const drawerStillHere = onlineDrawerId && players.some((p) => p.id === onlineDrawerId);
+      const nextDrawer = isSupabaseHost && !drawerStillHere ? drawerIndex : drawerIndex + 1;
       if (nextDrawer < players.length) {
         setDrawerIndex(nextDrawer);
         canvasRef.current?.clear();

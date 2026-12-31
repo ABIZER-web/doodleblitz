@@ -31,13 +31,8 @@ body,
   background-image:
     radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.16) 0%, transparent 45%),
     radial-gradient(circle at 80% 80%, rgba(168, 85, 247, 0.16) 0%, transparent 45%),
-    repeating-linear-gradient(
-      45deg,
-      rgba(255, 255, 255, 0.025) 0px,
-      rgba(255, 255, 255, 0.025) 14px,
-      transparent 14px,
-      transparent 28px
-    );
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='0.045' stroke-width='2'%3E%3Cpath d='M25 20 L30 32 L42 34 L33 42 L35 54 L25 48 L15 54 L17 42 L8 34 L20 32 Z'/%3E%3Ccircle cx='90' cy='28' r='10'/%3E%3Cpath d='M78 88 L98 68 L106 76 L86 96 Z'/%3E%3Cpath d='M24 84 L38 84 L31 98 Z'/%3E%3C/g%3E%3C/svg%3E");
+  animation: dbPatternScroll 36s linear infinite;
   color: var(--text-light);
   overscroll-behavior-y: contain;
 }
@@ -352,6 +347,145 @@ body,
 
 .db-dice-btn:active {
   transform: translateY(2px);
+}
+
+.db-dice-tooltip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: -12px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 7px;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 0.16s, transform 0.16s;
+}
+
+.db-dice-btn:hover .db-dice-tooltip,
+.db-dice-btn:focus-visible .db-dice-tooltip {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* BELOW-THE-FOLD 3-COLUMN INFO SECTION (AD-FREE) */
+.db-info-grid {
+  width: 100%;
+  max-width: 1040px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-top: 4px;
+}
+
+@media (max-width: 860px) {
+  .db-info-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.db-info-card {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.db-info-heading {
+  margin: 0;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 1.15rem;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.db-info-p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #cbd5e1;
+  line-height: 1.5;
+}
+
+.db-news-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: #cbd5e1;
+  line-height: 1.4;
+}
+
+.db-news-list strong {
+  color: #93c5fd;
+}
+
+.db-htp-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  background: rgba(9, 21, 54, 0.55);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.db-htp-title {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 1.2rem;
+  color: #fde047;
+  letter-spacing: 0.5px;
+}
+
+.db-htp-svg {
+  width: 100%;
+  max-width: 210px;
+  height: auto;
+}
+
+.db-htp-caption {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #e2e8f0;
+  font-weight: 700;
+}
+
+.db-htp-dots {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.db-htp-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.15s, background 0.15s;
+}
+
+.db-htp-dot.active {
+  background: #fde047;
+  transform: scale(1.25);
+}
+
+@keyframes dbPatternScroll {
+  0% { background-position: 0 0, 0 0, 0 0; }
+  100% { background-position: 0 0, 0 0, 240px 240px; }
 }
 
 /* BUTTONS */
@@ -960,10 +1094,21 @@ body,
   animation: dbPop 0.3s ease-out backwards;
 }
 
-.db-word-pill:nth-child(2) { animation-delay: 0.06s; }
-.db-word-pill:nth-child(3) { animation-delay: 0.12s; }
-.db-word-pill:nth-child(4) { animation-delay: 0.18s; }
-.db-word-pill:nth-child(5) { animation-delay: 0.24s; }
+.db-word-pill:nth-child(2) {
+  animation-delay: 0.06s;
+}
+
+.db-word-pill:nth-child(3) {
+  animation-delay: 0.12s;
+}
+
+.db-word-pill:nth-child(4) {
+  animation-delay: 0.18s;
+}
+
+.db-word-pill:nth-child(5) {
+  animation-delay: 0.24s;
+}
 
 .db-word-pill:hover {
   transform: translateY(-3px) scale(1.07);
@@ -1972,14 +2117,32 @@ body,
 }
 
 @keyframes dbLoadBounce {
-  0%, 80%, 100% { transform: scale(0.6); opacity: 0.5; }
-  40% { transform: scale(1.2); opacity: 1; }
+
+  0%,
+  80%,
+  100% {
+    transform: scale(0.6);
+    opacity: 0.5;
+  }
+
+  40% {
+    transform: scale(1.2);
+    opacity: 1;
+  }
 }
 
 @keyframes dbPulseRing {
-  0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.7); }
-  70% { box-shadow: 0 0 0 8px rgba(74, 222, 128, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0); }
+  0% {
+    box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.7);
+  }
+
+  70% {
+    box-shadow: 0 0 0 8px rgba(74, 222, 128, 0);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 rgba(74, 222, 128, 0);
+  }
 }
 
 @media (max-width: 640px) {
@@ -2433,29 +2596,66 @@ body,
 
 /* ANIMATIONS */
 @keyframes dbFloat {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-4px); }
+
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-4px);
+  }
 }
 
 @keyframes dbTimerShake {
-  0%, 100% { transform: rotate(0deg) scale(1); }
-  25% { transform: rotate(-7deg) scale(1.06); }
-  75% { transform: rotate(7deg) scale(1.06); }
+
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+
+  25% {
+    transform: rotate(-7deg) scale(1.06);
+  }
+
+  75% {
+    transform: rotate(7deg) scale(1.06);
+  }
 }
 
 @keyframes dbHintPop {
-  0% { transform: scale(1.45); color: #f59e0b; }
-  100% { transform: scale(1); }
+  0% {
+    transform: scale(1.45);
+    color: #f59e0b;
+  }
+
+  100% {
+    transform: scale(1);
+  }
 }
 
 @keyframes dbBounce {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-3px); }
+
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-3px);
+  }
 }
 
 @keyframes dbPop {
-  0% { opacity: 0; transform: scale(0.9); }
-  100% { opacity: 1; transform: scale(1); }
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .db-anim-pop {
@@ -2463,43 +2663,105 @@ body,
 }
 
 @keyframes dbOrbDrift {
-  0% { transform: translate(0, 0) scale(1); }
-  100% { transform: translate(35px, 25px) scale(1.12); }
+  0% {
+    transform: translate(0, 0) scale(1);
+  }
+
+  100% {
+    transform: translate(35px, 25px) scale(1.12);
+  }
 }
 
 @keyframes dbScoreFloat {
-  0% { opacity: 0; transform: translateY(14px) scale(0.8); }
-  20% { opacity: 1; transform: translateY(0) scale(1.06); }
-  80% { opacity: 1; transform: translateY(-16px) scale(1); }
-  100% { opacity: 0; transform: translateY(-32px) scale(0.95); }
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.8);
+  }
+
+  20% {
+    opacity: 1;
+    transform: translateY(0) scale(1.06);
+  }
+
+  80% {
+    opacity: 1;
+    transform: translateY(-16px) scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(-32px) scale(0.95);
+  }
 }
 
 @keyframes dbSlideIn {
-  0% { opacity: 0; transform: translateY(6px); }
-  100% { opacity: 1; transform: translateY(0); }
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes dbCanvasEnter {
-  0% { opacity: 0; transform: scale(0.97); }
-  100% { opacity: 1; transform: scale(1); }
+  0% {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 @keyframes dbRoundZoom {
-  0% { opacity: 0; transform: scale(0.65); }
-  100% { opacity: 1; transform: scale(1); }
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 @keyframes dbPopoverUp {
-  0% { opacity: 0; transform: translate(-50%, 8px) scale(0.95); }
-  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.95);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
 }
 
 @keyframes dbDrawerGlow {
-  0%, 100% { box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.22); }
-  50% { box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.45); }
+
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.22);
+  }
+
+  50% {
+    box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.45);
+  }
 }
 
 @keyframes dbGuessedFlash {
-  0% { transform: scale(1.03); background: #86efac; }
-  100% { transform: scale(1); background: #dcfce7; }
+  0% {
+    transform: scale(1.03);
+    background: #86efac;
+  }
+
+  100% {
+    transform: scale(1);
+    background: #dcfce7;
+  }
 }

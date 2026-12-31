@@ -35,6 +35,7 @@ import { WordHintBar } from './components/WordHintBar';
 import { DrawingPad } from './components/DrawingPad';
 import { BackWarningModal, SettingsModal, DEFAULT_HOTKEYS } from './components/Modals';
 import { LoadingScreen } from './components/LoadingScreen';
+import { HomeInfoSection } from './components/HomeInfoSection';
 import {
   AVATAR_COLORS,
   AVATAR_EYES,
@@ -1785,8 +1786,9 @@ export default function App() {
                     </div>
                     <div className="db-customizer-preview">
                       <Avatar {...avatar} size={86} />
-                      <button type="button" className="db-dice-btn" onClick={randomizeAvatar} title="Randomize Avatar">
+                      <button type="button" className="db-dice-btn" onClick={randomizeAvatar} title="Randomize your Avatar!">
                         <Dices size={18} />
+                        <span className="db-dice-tooltip">Randomize your Avatar!</span>
                       </button>
                     </div>
                     <div className="db-customizer-arrows">
@@ -1832,6 +1834,8 @@ export default function App() {
                     )}
                   </div>
                 </section>
+
+                <HomeInfoSection />
               </div>
 
               {/* SLIDE 2: LIVE ROOMS BROWSER */}

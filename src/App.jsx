@@ -88,6 +88,14 @@ function saveSession(data) {
   }
 }
 
+const HERO_PRESETS = [
+  ...BOT_PROFILES,
+  { id: 'hero-5', name: 'Volt', color: '#3b82f6', eyes: 'angry', mouth: 'smirk', hat: 'crown' },
+  { id: 'hero-6', name: 'Blaze', color: '#ef4444', eyes: 'wide', mouth: 'cat', hat: 'beanie' },
+  { id: 'hero-7', name: 'Sunny', color: '#facc15', eyes: 'dizzy', mouth: 'oh', hat: 'crown' },
+  { id: 'hero-8', name: 'Berry', color: '#ec4899', eyes: 'happy', mouth: 'tongue', hat: 'antenna' },
+];
+
 const PREMADE_ROOM_NAMES = [
   'Neon Sketch Arena',
   'Blitz Party Lounge',
@@ -1592,33 +1600,33 @@ export default function App() {
     }
     if (phase === 'game_over') {
       const winner = sortedPlayers[0];
-      const prizes = ['🥇 1st Prize', '🥈 2nd Prize', '🥉 3rd Prize'];
+      const first = sortedPlayers[0];
+      const second = sortedPlayers[1];
+      const third = sortedPlayers[2];
+      const podiumSlots = [
+        second ? { p: second, rank: 2, label: 'Silver', cls: 'podium-2' } : null,
+        first ? { p: first, rank: 1, label: 'Gold', cls: 'podium-1' } : null,
+        third ? { p: third, rank: 3, label: 'Bronze', cls: 'podium-3' } : null,
+      ].filter(Boolean);
+
       return (
         <div className="db-overlay-card db-overlay-podium db-anim-pop">
-          <Trophy size={36} className="db-trophy-icon" />
+          <Trophy size={34} className="db-trophy-icon" />
           <h3 className="db-overlay-title">{winner?.name} wins the Crown!</h3>
 
-          <div className="db-podium-list">
-            {sortedPlayers.slice(0, 3).map((p, idx) => (
-              <div key={p.id} className={`db-podium-item rank-${idx + 1}`}>
-                <span className="db-prize-tag">{prizes[idx]}</span>
-                <Avatar {...p} size={idx === 0 ? 54 : 44} isCrown={idx === 0} />
-                <div className="db-podium-name">#{idx + 1} {p.name}</div>
-                <div className="db-podium-score">{p.score} pts</div>
+          <div className="db-olympic-podium">
+            {podiumSlots.map(({ p, rank, label, cls }) => (
+              <div key={p.id} className={`db-podium-col ${cls}`}>
+                <Avatar {...p} size={rank === 1 ? 52 : 42} isCrown={rank === 1} />
+                <div className="db-podium-name">{p.name}{p.isYou ? ' (You)' : ''}</div>
+                <div className="db-podium-score">{p.score.toLocaleString()} pts</div>
+                <div className="db-podium-pedestal">
+                  <span className="db-medal-pill">{label}</span>
+                  <span className="db-pedestal-num">{rank}</span>
+                </div>
               </div>
             ))}
           </div>
-
-          {sortedPlayers.length > 3 && (
-            <div className="db-other-ranks">
-              {sortedPlayers.slice(3).map((p, idx) => (
-                <div key={p.id} className="db-other-rank-row">
-                  <span>#{idx + 4} {p.name}</span>
-                  <span>{p.score} pts</span>
-                </div>
-              ))}
-            </div>
-          )}
 
           <div className="db-podium-actions">
             <button type="button" className="db-btn db-btn-green" onClick={handleStartFromLobby}>
@@ -1739,9 +1747,24 @@ export default function App() {
                     Draw Fast. Guess Faster.
                   </p>
                   <div className="db-hero-avatars">
-                    {BOT_PROFILES.map((b) => (
-                      <Avatar key={b.id} {...b} size={40} />
-                    ))}
+                    {HERO_PRESETS.map((b) => {
+                      const isSelected =
+                        avatar.color === b.color &&
+                        avatar.eyes === b.eyes &&
+                        avatar.mouth === b.mouth &&
+                        avatar.hat === b.hat;
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          className={`db-hero-avatar-btn ${isSelected ? 'selected' : ''}`}
+                          onClick={() => setAvatar({ color: b.color, eyes: b.eyes, mouth: b.mouth, hat: b.hat })}
+                          title={`Use ${b.name} avatar`}
+                        >
+                          <Avatar {...b} size={36} />
+                        </button>
+                      );
+                    })}
                   </div>
                 </header>
 

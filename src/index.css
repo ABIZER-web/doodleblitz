@@ -231,8 +231,30 @@ body,
 
 .db-hero-avatars {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
   margin-top: 4px;
+}
+
+.db-hero-avatar-btn {
+  background: rgba(15, 32, 80, 0.7);
+  border: 2px solid rgba(147, 197, 253, 0.25);
+  border-radius: 50%;
+  padding: 3px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: transform 0.14s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.db-hero-avatar-btn:hover {
+  transform: translateY(-2px) scale(1.06);
+}
+
+.db-hero-avatar-btn.selected {
+  border-color: #fde047;
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.45);
 }
 
 .db-card {
@@ -1166,25 +1188,84 @@ body,
   filter: drop-shadow(0 4px 12px rgba(250, 204, 21, 0.45));
 }
 
-.db-podium-list {
+.db-olympic-podium {
   display: flex;
-  gap: 12px;
+  align-items: flex-end;
   justify-content: center;
-  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+  max-width: 420px;
+  margin-top: 4px;
 }
 
-.db-podium-item {
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 12px;
-  padding: 10px 14px;
+.db-podium-col {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
+  min-width: 0;
 }
 
-.db-podium-item.rank-1 {
-  border: 2px solid #facc15;
+.db-podium-pedestal {
+  width: 100%;
+  background: rgba(255, 255, 255, 0.08);
+  border: 2px solid #94a3b8;
+  border-radius: 12px 12px 6px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 6px;
+  margin-top: 4px;
+}
+
+.podium-1 .db-podium-pedestal {
+  height: 112px;
+  border-color: #facc15;
+  background: rgba(250, 204, 21, 0.12);
+}
+
+.podium-2 .db-podium-pedestal {
+  height: 84px;
+  border-color: #cbd5e1;
+}
+
+.podium-3 .db-podium-pedestal {
+  height: 68px;
+  border-color: #fb923c;
+}
+
+.db-medal-pill {
+  font-size: 0.7rem;
+  font-weight: 900;
+  padding: 2px 10px;
+  border-radius: 99px;
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.podium-1 .db-medal-pill {
+  background: #facc15;
+}
+
+.podium-3 .db-medal-pill {
+  background: #fed7aa;
+}
+
+.db-pedestal-num {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.podium-1 .db-pedestal-num {
+  color: #fde047;
+}
+
+.podium-3 .db-pedestal-num {
+  color: #fb923c;
 }
 
 .db-podium-name {

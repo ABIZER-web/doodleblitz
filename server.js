@@ -89,6 +89,33 @@ function notifyQueue() {
 
 setInterval(() => {
   if (waitingQueue.length > 0) notifyQueue();
+  const now = Date.now();
+  let changed = false;
+  for (const r of Array.from(rooms.values())) {
+    if (!r.createdAt) r.createdAt = now;
+    const activeHumans = r.players.filter((p) => !p.isBot && !p.disconnected).length;
+    if (activeHumans === 0) {
+      if (!r.emptySince) r.emptySince = now;
+      if (now - r.emptySince >= 60 * 1000) {
+        if (r.tickTimer) clearInterval(r.tickTimer);
+        if (r.chooseTimer) clearTimeout(r.chooseTimer);
+        rooms.delete(r.code);
+        changed = true;
+        continue;
+      }
+    } else {
+      r.emptySince = null;
+    }
+
+    if ((r.phase === 'lobby' || r.phase === 'waiting') && now - (r.createdAt || now) >= 10 * 60 * 1000) {
+      broadcast(r, { type: 'room_closed', reason: 'Room closed automatically (not started within 10 minutes).' });
+      if (r.tickTimer) clearInterval(r.tickTimer);
+      if (r.chooseTimer) clearTimeout(r.chooseTimer);
+      rooms.delete(r.code);
+      changed = true;
+    }
+  }
+  if (changed) broadcastRoomsList();
 }, 2000);
 
 function genCode() {

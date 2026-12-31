@@ -1009,6 +1009,14 @@ export default function App() {
           pushPopup('You were kicked from the room by majority vote.');
         }
       })
+      .on('broadcast', { event: 'room_closed' }, ({ payload }) => {
+        saveSession(null);
+        setSavedSession(null);
+        closeSbChannel(false);
+        setScreen('home');
+        window.history.replaceState({}, '', '/');
+        pushPopup(payload?.reason || 'Room closed due to inactivity.');
+      })
       .on('broadcast', { event: 'join_request' }, ({ payload }) => {
         if (!isHostJoining || !payload?.id) return;
         setPendingJoinRequests((prev) =>
@@ -1488,7 +1496,27 @@ export default function App() {
     }
   }, [config.drawTime, currentDrawer, addMessage, isSupabaseHost, broadcastSb, myOnlineId]);
 
-  // Auto-start game when >= 2 players join a waiting Supabase room
+  // Auto-close unstarted room (lobby or waiting) after 10 minutes
+  useEffect(() => {
+    if (!isSupabaseHost || !isRoomHost) return;
+    if (screen !== 'lobby' && (screen !== 'game' || phase !== 'waiting')) return;
+    const t = setTimeout(() => {
+      const reason = 'Room closed automatically (not started within 10 minutes).';
+      broadcastSb('room_closed', { reason });
+      if (roomCode && myOnlineId) {
+        leaveSupabaseRoom({ roomCode, playerId: myOnlineId });
+      }
+      saveSession(null);
+      setSavedSession(null);
+      closeSbChannel(false);
+      setScreen('home');
+      window.history.replaceState({}, '', '/');
+      pushPopup(reason);
+    }, 10 * 60 * 1000);
+    return () => clearTimeout(t);
+  }, [isSupabaseHost, isRoomHost, screen, phase, roomCode, myOnlineId, broadcastSb, closeSbChannel, pushPopup]);
+
+  // Auto-start game when >= 2 players join a waiting Supabase matchmaking room
   useEffect(() => {
     if (!isSupabaseHost || !isRoomHost || screen !== 'game' || phase !== 'waiting') return;
     if (players.length < 2) return;

@@ -167,24 +167,43 @@ export async function fetchLiveRooms() {
             });
           }
         }
-        return rooms.map((r) => ({
-          code: r.is_private ? null : r.code,
-          id: r.is_private ? `priv-${r.code}` : r.code,
-          name: r.name,
-          isPrivate: r.is_private,
-          playerCount: counts[r.code] || 0,
-          maxPlayers: r.max_players,
-          modeId: r.mode_id,
-          round: r.round,
-          totalRounds: r.rounds,
-          phase: r.phase,
-        }));
+        const nowMs = Date.now();
+        const validRooms = [];
+        for (const r of rooms) {
+          const pCount = counts[r.code] || 0;
+          const ageMs = nowMs - new Date(r.updated_at).getTime();
+          const isUnstartedExpired = (r.phase === 'lobby' || r.phase === 'waiting') && ageMs > 10 * 60 * 1000;
+          const isEmptyExpired = pCount === 0 && ageMs > 60 * 1000;
+          if (isUnstartedExpired || isEmptyExpired) {
+            supabase.from('rooms').delete().eq('code', r.code).then(() => {});
+            continue;
+          }
+          validRooms.push({
+            code: r.is_private ? null : r.code,
+            id: r.is_private ? `priv-${r.code}` : r.code,
+            name: r.name,
+            isPrivate: r.is_private,
+            playerCount: pCount,
+            maxPlayers: r.max_players,
+            modeId: r.mode_id,
+            round: r.round,
+            totalRounds: r.rounds,
+            phase: r.phase,
+          });
+        }
+        return validRooms;
       }
     } catch {
       // Fallback to Realtime Presence rooms
     }
   }
-  return Array.from(localPresenceRooms.values());
+  const nowMs = Date.now();
+  return Array.from(localPresenceRooms.values()).filter((r) => {
+    const ageMs = nowMs - (r.createdAt || nowMs);
+    if ((r.phase === 'lobby' || r.phase === 'waiting') && ageMs > 10 * 60 * 1000) return false;
+    if ((r.playerCount || 0) === 0 && ageMs > 60 * 1000) return false;
+    return true;
+  });
 }
 
 export function subscribeRoomsList(onUpdate) {
@@ -272,6 +291,7 @@ export async function createSupabaseRoom({ isPrivate, code, roomName, profile, c
     round: 1,
     totalRounds: roomRow.rounds,
     phase: roomRow.phase,
+    createdAt: Date.now(),
   };
   localPresenceRooms.set(code, summary);
   pendingTrackSummary = summary;

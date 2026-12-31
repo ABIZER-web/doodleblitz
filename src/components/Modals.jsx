@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Volume2, VolumeX, X, Keyboard, Sparkles, RotateCcw } from 'lucide-react';
-import { ALL_WORDS } from '../data/words';
 
 export const DEFAULT_HOTKEYS = {
   brush: 'b',
@@ -173,10 +172,6 @@ export function SettingsModal({
                 );
               })}
             </div>
-          </div>
-
-          <div className="db-wordbank-badge">
-            Word Bank Loaded: <strong>{ALL_WORDS.length.toLocaleString()}+</strong> random words
           </div>
         </div>
       </div>

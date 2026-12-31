@@ -44,7 +44,6 @@ import {
   GAME_MODES,
 } from './data/gameModes';
 import {
-  ALL_WORDS,
   CATEGORY_NAMES,
   levenshtein,
   pickRandomWords,
@@ -921,7 +920,7 @@ export default function App() {
     setLocalKickCounts({});
     setMessages([
       { id: 'sys-1', text: `${cleanName} is the room owner! (Room ${code})`, type: 'owner' },
-      { id: 'sys-2', text: `Mode: ${GAME_MODES[config.modeId].name} • ${ALL_WORDS.length.toLocaleString()}+ words ready!`, type: 'info' },
+      { id: 'sys-2', text: `Mode: ${GAME_MODES[config.modeId].name}`, type: 'info' },
     ]);
     setCurrentWord('');
     setRevealedIndices(new Set());
@@ -1688,7 +1687,7 @@ export default function App() {
                 <header className="db-home-hero">
                   <Logo size="lg" />
                   <p className="db-home-tagline">
-                    Draw Fast. Guess Faster. • <strong>{ALL_WORDS.length.toLocaleString()}+</strong> words
+                    Draw Fast. Guess Faster.
                   </p>
                   <div className="db-hero-avatars">
                     {BOT_PROFILES.map((b) => (

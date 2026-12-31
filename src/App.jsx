@@ -1736,7 +1736,7 @@ export default function App() {
                   onChange={(e) => setConfig((c) => ({ ...c, wordCount: Number(e.target.value) }))}
                 >
                   {[1, 2, 3, 4, 5].map((w) => (
-                    <option key={w} value={w}>{w} Words</option>
+                    <option key={w} value={w}>{w} Word{w > 1 ? 's' : ''}</option>
                   ))}
                 </select>
               </label>

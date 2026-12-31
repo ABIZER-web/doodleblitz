@@ -27,6 +27,7 @@ body,
   width: 100%;
   min-height: 100dvh;
   background-color: var(--bg-deep);
+  background-attachment: fixed;
   background-image:
     radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.16) 0%, transparent 45%),
     radial-gradient(circle at 80% 80%, rgba(168, 85, 247, 0.16) 0%, transparent 45%),
@@ -450,6 +451,8 @@ body,
   padding: 2px 6px;
   border-radius: 99px;
   color: #ffffff;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .db-mode-card p {
@@ -1502,6 +1505,14 @@ body,
   font-size: 0.72rem;
   font-weight: 700;
   color: #64748b;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .db-kick-btn {
+    padding: 2px 5px;
+    font-size: 0.65rem;
+  }
 }
 
 /* AVATAR BADGES */

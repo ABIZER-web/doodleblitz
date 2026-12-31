@@ -242,6 +242,7 @@ export default function App() {
   const [wordChoices, setWordChoices] = useState([]);
   const [currentWord, setCurrentWord] = useState('');
   const [timeLeft, setTimeLeft] = useState(80);
+  const [chooseTimeLeft, setChooseTimeLeft] = useState(15);
   const [revealedIndices, setRevealedIndices] = useState(() => new Set());
   const [hintsUsed, setHintsUsed] = useState(0);
   const [guessedIds, setGuessedIds] = useState(() => new Set());
@@ -1148,6 +1149,7 @@ export default function App() {
       exclude: usedWordsRef.current,
     });
     setWordChoices(choices);
+    setChooseTimeLeft(15);
     setPhase('choosing');
   }, [config]);
 
@@ -1174,6 +1176,24 @@ export default function App() {
     const t = setTimeout(() => beginTurnWordSelection(), 1500);
     return () => clearTimeout(t);
   }, [isOnline, screen, phase, beginTurnWordSelection]);
+
+  // Word selection countdown timer (15s -> auto-picks a random word)
+  useEffect(() => {
+    if (screen !== 'game' || phase !== 'choosing') return;
+    if (chooseTimeLeft <= 0) {
+      if (isUserDrawing && wordChoices.length > 0 && !isOnline) {
+        const randomPick = wordChoices[Math.floor(Math.random() * wordChoices.length)];
+        startDrawingWithWord(randomPick);
+      }
+      return;
+    }
+    const t = setTimeout(() => {
+      const next = chooseTimeLeft - 1;
+      setChooseTimeLeft(next);
+      if (isUserDrawing && next > 0 && next <= 5) sound.tick(true);
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [screen, phase, chooseTimeLeft, isUserDrawing, wordChoices, isOnline, startDrawingWithWord]);
 
   useEffect(() => {
     if (isOnline || screen !== 'game' || phase !== 'choosing') return;
@@ -1505,6 +1525,17 @@ export default function App() {
         return (
           <div className="db-overlay-card db-anim-pop">
             <h3 className="db-overlay-title">Choose a word</h3>
+            <div className="db-choose-timer-wrap">
+              <span className={`db-choose-timer-text ${chooseTimeLeft <= 5 ? 'urgent' : ''}`}>
+                Pick in {chooseTimeLeft}s
+              </span>
+              <div className="db-choose-timer-track">
+                <div
+                  className="db-choose-timer-fill"
+                  style={{ width: `${(chooseTimeLeft / 15) * 100}%` }}
+                />
+              </div>
+            </div>
             <div className="db-word-choices">
               {wordChoices.map((w) => (
                 <button key={w} type="button" className="db-word-pill" onClick={() => startDrawingWithWord(w)}>
@@ -1519,6 +1550,7 @@ export default function App() {
         <div className="db-overlay-card db-anim-pop">
           {currentDrawer && <Avatar {...currentDrawer} size={64} />}
           <h3 className="db-overlay-title">{currentDrawer?.name || 'Someone'} is choosing a word!</h3>
+          <span className="db-choose-timer-text">{chooseTimeLeft}s</span>
         </div>
       );
     }
@@ -2144,7 +2176,10 @@ export default function App() {
               <button type="button" className="db-icon-btn-light" onClick={() => setShowBackWarning(true)} title="Leave Game">
                 <ArrowLeft size={18} />
               </button>
-              <AnimatedTimer timeLeft={timeLeft} totalTime={config.drawTime} />
+              <AnimatedTimer
+                timeLeft={phase === 'choosing' ? chooseTimeLeft : timeLeft}
+                totalTime={phase === 'choosing' ? 15 : config.drawTime}
+              />
               <div className="db-round-meta">
                 <span className="db-round-text">Round {round}/{config.rounds}</span>
                 <span className="db-mode-mini">{GAME_MODES[config.modeId]?.name}</span>

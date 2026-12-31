@@ -866,6 +866,41 @@ body,
   font-size: 1.45rem;
 }
 
+.db-choose-timer-wrap {
+  width: 100%;
+  max-width: 240px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.db-choose-timer-text {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: #fde047;
+}
+
+.db-choose-timer-text.urgent {
+  color: #f87171;
+  animation: dbTimerShake 0.45s infinite;
+}
+
+.db-choose-timer-track {
+  width: 100%;
+  height: 7px;
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.db-choose-timer-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #fde047);
+  border-radius: 99px;
+  transition: width 0.4s linear;
+}
+
 .db-word-choices {
   display: flex;
   flex-wrap: wrap;

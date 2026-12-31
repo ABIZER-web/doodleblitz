@@ -2,71 +2,120 @@ import { supabase } from './supabase';
 
 export const MAX_SERVER_PLAYERS = 100;
 
+// In-memory Realtime Presence registry fallback when SQL tables aren't provisioned yet
+let presenceChannel = null;
+const localPresenceRooms = new Map(); // code -> room summary
+
+function ensurePresenceRegistry(onUpdate) {
+  if (!supabase) return () => {};
+  if (!presenceChannel) {
+    presenceChannel = supabase.channel('doodleblitz-global-rooms', {
+      config: { presence: { key: `client-${Math.random().toString(36).slice(2, 8)}` } },
+    });
+    presenceChannel
+      .on('presence', { event: 'sync' }, () => {
+        const state = presenceChannel.presenceState();
+        localPresenceRooms.clear();
+        Object.values(state).forEach((entries) => {
+          entries.forEach((entry) => {
+            if (entry?.code) {
+              localPresenceRooms.set(entry.code, entry);
+            }
+          });
+        });
+        if (onUpdate) onUpdate(Array.from(localPresenceRooms.values()));
+      })
+      .subscribe();
+  }
+  return () => {};
+}
+
 export async function getGlobalServerCapacity() {
   if (!supabase) return { activePlayers: 0, maxCapacity: MAX_SERVER_PLAYERS, estWaitSec: 30 };
-  const [{ count }, { data: activeRooms }] = await Promise.all([
-    supabase.from('room_players').select('*', { count: 'exact', head: true }).eq('disconnected', false),
-    supabase.from('rooms').select('round, rounds, draw_time, phase').neq('phase', 'game_over').limit(25),
-  ]);
+  try {
+    const { count, error } = await supabase
+      .from('room_players')
+      .select('*', { count: 'exact', head: true })
+      .eq('disconnected', false);
 
-  const activePlayers = count || 0;
-  let minRemaining = 90;
-  if (activeRooms && activeRooms.length > 0) {
-    for (const r of activeRooms) {
-      const remRounds = Math.max(0, (r.rounds || 3) - (r.round || 1));
-      const est = Math.round((r.draw_time || 60) * 0.5) + remRounds * (r.draw_time || 60);
-      if (est < minRemaining) minRemaining = est;
+    if (!error && typeof count === 'number') {
+      const { data: activeRooms } = await supabase
+        .from('rooms')
+        .select('round, rounds, draw_time, phase')
+        .neq('phase', 'game_over')
+        .limit(25);
+      let minRemaining = 90;
+      if (activeRooms && activeRooms.length > 0) {
+        for (const r of activeRooms) {
+          const remRounds = Math.max(0, (r.rounds || 3) - (r.round || 1));
+          const est = Math.round((r.draw_time || 60) * 0.5) + remRounds * (r.draw_time || 60);
+          if (est < minRemaining) minRemaining = est;
+        }
+      }
+      return {
+        activePlayers: count,
+        maxCapacity: MAX_SERVER_PLAYERS,
+        estWaitSec: Math.max(10, Math.min(300, minRemaining)),
+      };
     }
+  } catch {
+    // Fallback to presence count
   }
-  return {
-    activePlayers,
-    maxCapacity: MAX_SERVER_PLAYERS,
-    estWaitSec: Math.max(10, Math.min(300, minRemaining)),
-  };
+
+  let total = 0;
+  for (const r of localPresenceRooms.values()) {
+    total += r.playerCount || 1;
+  }
+  return { activePlayers: total, maxCapacity: MAX_SERVER_PLAYERS, estWaitSec: 30 };
 }
 
 export async function fetchLiveRooms() {
   if (!supabase) return [];
-  const { data: rooms, error } = await supabase
-    .from('rooms')
-    .select('code, name, is_private, max_players, mode_id, round, rounds, phase, updated_at')
-    .neq('phase', 'game_over')
-    .order('updated_at', { ascending: false })
-    .limit(200);
+  try {
+    const { data: rooms, error } = await supabase
+      .from('rooms')
+      .select('code, name, is_private, max_players, mode_id, round, rounds, phase, updated_at')
+      .neq('phase', 'game_over')
+      .order('updated_at', { ascending: false })
+      .limit(200);
 
-  if (error || !rooms) return [];
-
-  const codes = rooms.map((r) => r.code);
-  let counts = {};
-  if (codes.length > 0) {
-    const { data: players } = await supabase
-      .from('room_players')
-      .select('room_code')
-      .in('room_code', codes)
-      .eq('disconnected', false);
-    if (players) {
-      players.forEach((p) => {
-        counts[p.room_code] = (counts[p.room_code] || 0) + 1;
-      });
+    if (!error && rooms) {
+      const codes = rooms.map((r) => r.code);
+      const counts = {};
+      if (codes.length > 0) {
+        const { data: players } = await supabase
+          .from('room_players')
+          .select('room_code')
+          .in('room_code', codes)
+          .eq('disconnected', false);
+        if (players) {
+          players.forEach((p) => {
+            counts[p.room_code] = (counts[p.room_code] || 0) + 1;
+          });
+        }
+      }
+      return rooms.map((r) => ({
+        code: r.is_private ? null : r.code,
+        id: r.is_private ? `priv-${r.code}` : r.code,
+        name: r.name,
+        isPrivate: r.is_private,
+        playerCount: counts[r.code] || 0,
+        maxPlayers: r.max_players,
+        modeId: r.mode_id,
+        round: r.round,
+        totalRounds: r.rounds,
+        phase: r.phase,
+      }));
     }
+  } catch {
+    // Fallback to Realtime Presence rooms
   }
-
-  return rooms.map((r) => ({
-    code: r.is_private ? null : r.code,
-    id: r.is_private ? `priv-${r.code}` : r.code,
-    name: r.name,
-    isPrivate: r.is_private,
-    playerCount: counts[r.code] || 0,
-    maxPlayers: r.max_players,
-    modeId: r.mode_id,
-    round: r.round,
-    totalRounds: r.rounds,
-    phase: r.phase,
-  }));
+  return Array.from(localPresenceRooms.values());
 }
 
 export function subscribeRoomsList(onUpdate) {
   if (!supabase) return () => {};
+  ensurePresenceRegistry(onUpdate);
   const refresh = async () => {
     const list = await fetchLiveRooms();
     onUpdate(list);
@@ -103,31 +152,47 @@ export async function createSupabaseRoom({ isPrivate, code, roomName, profile, c
     rounds: config.rounds || 3,
     max_hints: config.maxHints ?? 2,
     category: config.category || 'All Categories',
-    phase: isPrivate ? 'lobby' : 'round_intro',
+    phase: isPrivate ? 'lobby' : 'waiting',
     round: 1,
     drawer_id: playerId,
   };
 
-  const { error: roomErr } = await supabase.from('rooms').insert(roomRow);
-  if (roomErr) return { error: roomErr.message };
+  try {
+    const { error: roomErr } = await supabase.from('rooms').insert(roomRow);
+    if (!roomErr) {
+      await supabase.from('room_players').insert({
+        room_code: code,
+        player_id: playerId,
+        name: profile.name || 'Player',
+        avatar: { color: profile.color, eyes: profile.eyes, mouth: profile.mouth, hat: profile.hat },
+        score: 0,
+        is_owner: true,
+        disconnected: false,
+      });
+      return { room: roomRow };
+    }
+  } catch {
+    // Fallback to Realtime Presence room
+  }
 
-  const { error: playerErr } = await supabase.from('room_players').insert({
-    room_code: code,
-    player_id: playerId,
-    name: profile.name || 'Player',
-    avatar: {
-      color: profile.color,
-      eyes: profile.eyes,
-      mouth: profile.mouth,
-      hat: profile.hat,
-    },
-    score: 0,
-    is_owner: true,
-    disconnected: false,
-  });
-
-  if (playerErr) return { error: playerErr.message };
-  return { room: roomRow };
+  // Realtime Presence fallback (works even if SQL tables aren't created yet)
+  ensurePresenceRegistry();
+  const summary = {
+    code: isPrivate ? null : code,
+    realCode: code,
+    id: isPrivate ? `priv-${code}` : code,
+    name: roomRow.name,
+    isPrivate: Boolean(isPrivate),
+    playerCount: 1,
+    maxPlayers: roomRow.max_players,
+    modeId: roomRow.mode_id,
+    round: 1,
+    totalRounds: roomRow.rounds,
+    phase: roomRow.phase,
+  };
+  localPresenceRooms.set(code, summary);
+  presenceChannel?.track(summary);
+  return { room: roomRow, realtimeOnly: true };
 }
 
 export async function joinSupabaseRoom({ code, targetRoomId, profile, playerId }) {
@@ -141,57 +206,74 @@ export async function joinSupabaseRoom({ code, targetRoomId, profile, playerId }
     }
   }
 
-  const { data: room, error: roomErr } = await supabase
-    .from('rooms')
-    .select('*')
-    .eq('code', clean)
-    .maybeSingle();
+  try {
+    const { data: room, error: roomErr } = await supabase
+      .from('rooms')
+      .select('*')
+      .eq('code', clean)
+      .maybeSingle();
 
-  if (roomErr || !room) {
-    return { error: `Wrong or unknown room code "${clean}"!` };
-  }
+    if (!roomErr && room) {
+      const { data: existingPlayers } = await supabase
+        .from('room_players')
+        .select('*')
+        .eq('room_code', clean);
 
-  const { data: existingPlayers } = await supabase
-    .from('room_players')
-    .select('*')
-    .eq('room_code', clean);
+      const existingMe = (existingPlayers || []).find((p) => p.player_id === playerId);
+      const activeCount = (existingPlayers || []).filter((p) => !p.disconnected).length;
 
-  const existingMe = (existingPlayers || []).find((p) => p.player_id === playerId);
-  const activeCount = (existingPlayers || []).filter((p) => !p.disconnected).length;
+      if (!existingMe) {
+        const cap = await getGlobalServerCapacity();
+        if (cap.activePlayers >= MAX_SERVER_PLAYERS) {
+          return { serverFull: true, ...cap };
+        }
+      }
+      if (!existingMe && activeCount >= room.max_players) {
+        return { error: `Room "${clean}" is full!` };
+      }
 
-  if (!existingMe) {
-    const cap = await getGlobalServerCapacity();
-    if (cap.activePlayers >= MAX_SERVER_PLAYERS) {
-      return { serverFull: true, ...cap };
+      await supabase.from('room_players').upsert(
+        {
+          room_code: clean,
+          player_id: playerId,
+          name: profile.name || 'Player',
+          avatar: { color: profile.color, eyes: profile.eyes, mouth: profile.mouth, hat: profile.hat },
+          score: existingMe ? existingMe.score : 0,
+          is_owner: existingMe ? existingMe.is_owner : room.owner_id === playerId,
+          disconnected: false,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'room_code,player_id' }
+      );
+      return { room, restoredScore: existingMe ? existingMe.score : 0 };
     }
+  } catch {
+    // Fallback to Realtime Presence room
   }
 
-  if (!existingMe && activeCount >= room.max_players) {
-    return { error: `Room "${clean}" is full!` };
-  }
-
-  // Upsert preserves existing score if rejoining!
-  const { error: upsertErr } = await supabase.from('room_players').upsert(
-    {
-      room_code: clean,
-      player_id: playerId,
-      name: profile.name || 'Player',
-      avatar: {
-        color: profile.color,
-        eyes: profile.eyes,
-        mouth: profile.mouth,
-        hat: profile.hat,
+  // Realtime Presence fallback
+  const pRoom = localPresenceRooms.get(clean);
+  if (pRoom) {
+    return {
+      room: {
+        code: clean,
+        name: pRoom.name,
+        is_private: pRoom.isPrivate,
+        owner_id: clean,
+        max_players: pRoom.maxPlayers,
+        mode_id: pRoom.modeId,
+        draw_time: 80,
+        rounds: pRoom.totalRounds,
+        max_hints: 2,
+        category: 'All Categories',
+        phase: pRoom.phase || 'waiting',
+        round: pRoom.round || 1,
       },
-      score: existingMe ? existingMe.score : 0,
-      is_owner: existingMe ? existingMe.is_owner : room.owner_id === playerId,
-      disconnected: false,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'room_code,player_id' }
-  );
+      realtimeOnly: true,
+    };
+  }
 
-  if (upsertErr) return { error: upsertErr.message };
-  return { room, restoredScore: existingMe ? existingMe.score : 0 };
+  return { error: `Wrong or unknown room code "${clean}"!` };
 }
 
 export async function findOpenPublicRoom() {
@@ -202,33 +284,42 @@ export async function findOpenPublicRoom() {
 
 export async function leaveSupabaseRoom({ roomCode, playerId }) {
   if (!supabase || !roomCode || !playerId) return;
-  await supabase
-    .from('room_players')
-    .delete()
-    .eq('room_code', roomCode)
-    .eq('player_id', playerId);
+  try {
+    await supabase
+      .from('room_players')
+      .delete()
+      .eq('room_code', roomCode)
+      .eq('player_id', playerId);
 
-  const { data: remaining } = await supabase
-    .from('room_players')
-    .select('player_id')
-    .eq('room_code', roomCode)
-    .eq('disconnected', false);
+    const { data: remaining } = await supabase
+      .from('room_players')
+      .select('player_id')
+      .eq('room_code', roomCode)
+      .eq('disconnected', false);
 
-  if (!remaining || remaining.length === 0) {
-    // Shut & clear empty room from DB so zero dead rooms remain
-    await supabase.from('rooms').delete().eq('code', roomCode);
+    if (!remaining || remaining.length === 0) {
+      await supabase.from('rooms').delete().eq('code', roomCode);
+    }
+  } catch {
+    // ignore
   }
+  localPresenceRooms.delete(roomCode);
+  presenceChannel?.untrack();
 }
 
 export async function recordLeaderboardEntry({ playerId, name, avatar, score, roundsPlayed }) {
   if (!supabase || !score || score <= 0) return;
-  await supabase.from('leaderboard_entries').insert({
-    player_id: playerId,
-    name: (name || 'Player').slice(0, 16),
-    avatar: avatar || {},
-    high_score: score,
-    rounds_played: Math.max(1, Number(roundsPlayed) || 1),
-  });
+  try {
+    await supabase.from('leaderboard_entries').insert({
+      player_id: playerId,
+      name: (name || 'Player').slice(0, 16),
+      avatar: avatar || {},
+      high_score: score,
+      rounds_played: Math.max(1, Number(roundsPlayed) || 1),
+    });
+  } catch {
+    // ignore
+  }
 }
 
 export async function fetchLeaderboard(period = 'daily') {
@@ -240,35 +331,38 @@ export async function fetchLeaderboard(period = 'daily') {
     monthly: 30 * 24 * 60 * 60 * 1000,
   };
   const since = new Date(now - (msMap[period] || msMap.daily)).toISOString();
-  const { data, error } = await supabase
-    .from('leaderboard_entries')
-    .select('player_id, name, avatar, high_score, rounds_played, played_at')
-    .gte('played_at', since)
-    .order('high_score', { ascending: false })
-    .limit(100);
+  try {
+    const { data, error } = await supabase
+      .from('leaderboard_entries')
+      .select('player_id, name, avatar, high_score, rounds_played, played_at')
+      .gte('played_at', since)
+      .order('high_score', { ascending: false })
+      .limit(100);
 
-  if (error || !data) return null;
+    if (error || !data) return null;
 
-  // Aggregate by player_id/name: keep highest score and sum rounds_played
-  const byPlayer = new Map();
-  for (const row of data) {
-    const key = `${row.player_id}:${row.name.toLowerCase()}`;
-    const existing = byPlayer.get(key);
-    if (!existing) {
-      byPlayer.set(key, {
-        id: row.player_id,
-        name: row.name,
-        avatar: row.avatar || {},
-        highScore: row.high_score,
-        roundsPlayed: row.rounds_played || 1,
-      });
-    } else {
-      existing.highScore = Math.max(existing.highScore, row.high_score);
-      existing.roundsPlayed += row.rounds_played || 1;
+    const byPlayer = new Map();
+    for (const row of data) {
+      const key = `${row.player_id}:${row.name.toLowerCase()}`;
+      const existing = byPlayer.get(key);
+      if (!existing) {
+        byPlayer.set(key, {
+          id: row.player_id,
+          name: row.name,
+          avatar: row.avatar || {},
+          highScore: row.high_score,
+          roundsPlayed: row.rounds_played || 1,
+        });
+      } else {
+        existing.highScore = Math.max(existing.highScore, row.high_score);
+        existing.roundsPlayed += row.rounds_played || 1;
+      }
     }
-  }
 
-  return Array.from(byPlayer.values())
-    .sort((a, b) => b.highScore - a.highScore)
-    .slice(0, 25);
+    return Array.from(byPlayer.values())
+      .sort((a, b) => b.highScore - a.highScore)
+      .slice(0, 25);
+  } catch {
+    return null;
+  }
 }

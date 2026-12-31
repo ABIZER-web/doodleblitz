@@ -806,37 +806,63 @@ export default function App() {
     window.history.replaceState({}, '', `/room/${roomRow.code}`);
 
     const loadPlayers = async () => {
-      const { data: rows } = await supabase
-        .from('room_players')
-        .select('*')
-        .eq('room_code', roomRow.code)
-        .order('score', { ascending: false });
-      if (rows) {
-        setPlayers(
-          rows.map((r) => ({
-            id: r.player_id,
-            name: r.name,
-            color: r.avatar?.color || '#2dd4bf',
-            eyes: r.avatar?.eyes || 'happy',
-            mouth: r.avatar?.mouth || 'smile',
-            hat: r.avatar?.hat || 'none',
-            score: r.score,
-            isOwner: r.is_owner,
-            disconnected: r.disconnected,
-            kickVotes: (r.kick_votes || []).length,
-            isYou: r.player_id === myId,
-            isBot: false,
-          }))
-        );
+      try {
+        const { data: rows, error } = await supabase
+          .from('room_players')
+          .select('*')
+          .eq('room_code', roomRow.code)
+          .order('score', { ascending: false });
+        if (!error && rows && rows.length > 0) {
+          setPlayers(
+            rows.map((r) => ({
+              id: r.player_id,
+              name: r.name,
+              color: r.avatar?.color || '#2dd4bf',
+              eyes: r.avatar?.eyes || 'happy',
+              mouth: r.avatar?.mouth || 'smile',
+              hat: r.avatar?.hat || 'none',
+              score: r.score,
+              isOwner: r.is_owner,
+              disconnected: r.disconnected,
+              kickVotes: (r.kick_votes || []).length,
+              isYou: r.player_id === myId,
+              isBot: false,
+            }))
+          );
+          if (roomRow.phase === 'waiting' && rows.filter((r) => !r.disconnected).length >= 2 && roomRow.owner_id === myId) {
+            supabase.from('rooms').update({ phase: 'round_intro' }).eq('code', roomRow.code).then(() => {});
+            broadcastSb('game_sync', { phase: 'round_intro', round: 1, drawerId: myId });
+            setPhase('round_intro');
+          }
+          return;
+        }
+      } catch {
+        // Fallback to Presence players below
       }
     };
     loadPlayers();
 
     const ch = supabase.channel(`room:${roomRow.code}`, {
-      config: { broadcast: { self: false } },
+      config: { broadcast: { self: false }, presence: { key: myId } },
     });
 
-    ch.on('postgres_changes', { event: '*', schema: 'public', table: 'room_players', filter: `room_code=eq.${roomRow.code}` }, loadPlayers)
+    ch.on('presence', { event: 'sync' }, () => {
+      const pState = ch.presenceState();
+      const list = [];
+      Object.values(pState).forEach((entries) => {
+        entries.forEach((e) => {
+          if (e?.id) list.push({ ...e, isYou: e.id === myId, isBot: false });
+        });
+      });
+      if (list.length > 0) {
+        setPlayers((prev) => (prev.length > list.length ? prev : list));
+        if (roomRow.phase === 'waiting' && list.length >= 2 && roomRow.owner_id === myId) {
+          broadcastSb('game_sync', { phase: 'round_intro', round: 1, drawerId: myId });
+          setPhase('round_intro');
+        }
+      }
+    })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'room_players', filter: `room_code=eq.${roomRow.code}` }, loadPlayers)
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rooms', filter: `code=eq.${roomRow.code}` }, ({ new: nr }) => {
         if (!nr) return;
         setRound(nr.round);
@@ -882,7 +908,20 @@ export default function App() {
           pushPopup('You were kicked from the room by majority vote.');
         }
       })
-      .subscribe();
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          await ch.track({
+            id: myId,
+            name: playerName.trim() || 'Player',
+            color: avatar.color,
+            eyes: avatar.eyes,
+            mouth: avatar.mouth,
+            hat: avatar.hat,
+            score: 0,
+            isOwner: roomRow.owner_id === myId,
+          });
+        }
+      });
 
     sbChannelRef.current = ch;
     navigateTo(roomRow.phase === 'lobby' ? 'lobby' : 'game');

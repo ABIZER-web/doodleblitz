@@ -58,6 +58,7 @@ import {
   joinSupabaseRoom,
   findOpenPublicRoom,
   leaveSupabaseRoom,
+  getGlobalServerCapacity,
   recordLeaderboardEntry,
   fetchLeaderboard,
 } from './lib/supabaseRoom';
@@ -289,6 +290,33 @@ export default function App() {
   const [savedSession, setSavedSession] = useState(() => loadSavedSession());
   const [loadingText, setLoadingText] = useState('LOADING DOODLES...');
   const [lobbyError, setLobbyError] = useState('');
+  const [queueState, setQueueState] = useState(null); // { activePlayers, maxCapacity, queuePosition, estWaitSec, retryFn }
+
+  // Poll capacity & tick countdown while in Supabase waiting queue
+  useEffect(() => {
+    if (!queueState) return;
+    const tick = setInterval(() => {
+      setQueueState((q) => (q ? { ...q, estWaitSec: Math.max(1, q.estWaitSec - 1) } : null));
+    }, 1000);
+
+    let poll;
+    if (hasSupabase && queueState.retryFn) {
+      poll = setInterval(async () => {
+        const cap = await getGlobalServerCapacity();
+        if (cap.activePlayers < cap.maxCapacity) {
+          const retry = queueState.retryFn;
+          setQueueState(null);
+          retry();
+        } else {
+          setQueueState((q) => (q ? { ...q, activePlayers: cap.activePlayers, estWaitSec: cap.estWaitSec } : null));
+        }
+      }, 3000);
+    }
+    return () => {
+      clearInterval(tick);
+      if (poll) clearInterval(poll);
+    };
+  }, [queueState]);
 
   // Brief initial PWA/web splash animation (0% -> 100%)
   useEffect(() => {
@@ -504,6 +532,26 @@ export default function App() {
 
       if (data.type === 'rooms_list') {
         setLiveRooms(data.rooms || []);
+        return;
+      }
+
+      if (data.type === 'server_full') {
+        setLoadingText('');
+        setQueueState((prev) => ({
+          activePlayers: data.activePlayers,
+          maxCapacity: data.maxCapacity || 100,
+          queuePosition: data.queuePosition || 1,
+          estWaitSec: data.estWaitSec || 30,
+          retryFn: prev?.retryFn || null,
+        }));
+        return;
+      }
+
+      if (data.type === 'queue_ready') {
+        setQueueState(null);
+        if (data.payload && ws.readyState === 1) {
+          ws.send(JSON.stringify(data.payload));
+        }
         return;
       }
 
@@ -968,6 +1016,11 @@ export default function App() {
       const open = await findOpenPublicRoom();
       if (open?.code) {
         const res = await joinSupabaseRoom({ code: open.code, profile, playerId: pid });
+        if (res.serverFull) {
+          setLoadingText('');
+          setQueueState({ ...res, queuePosition: 1, retryFn: handlePlayPublic });
+          return;
+        }
         if (res.room) {
           connectSupabaseRoom(res.room, pid);
           setLoadingText('');
@@ -983,6 +1036,11 @@ export default function App() {
         config: { ...config, maxPlayers: 30 },
         playerId: pid,
       });
+      if (res.serverFull) {
+        setLoadingText('');
+        setQueueState({ ...res, queuePosition: 1, retryFn: handlePlayPublic });
+        return;
+      }
       if (res.room) {
         connectSupabaseRoom(res.room, pid);
         setLoadingText('');
@@ -1028,6 +1086,11 @@ export default function App() {
         config,
         playerId: pid,
       });
+      if (res.serverFull) {
+        setLoadingText('');
+        setQueueState({ ...res, queuePosition: 1, retryFn: () => handleOpenPrivateLobby(isPriv) });
+        return;
+      }
       if (res.room) {
         connectSupabaseRoom(res.room, pid);
         setLoadingText('');
@@ -1066,6 +1129,10 @@ export default function App() {
       const pid = getPersistentPlayerId();
       const res = await joinSupabaseRoom({ code, targetRoomId, profile: getProfilePayload(), playerId: pid });
       setLoadingText('');
+      if (res.serverFull) {
+        setQueueState({ ...res, queuePosition: 1, retryFn: () => handleJoinByCode(null, code, targetRoomId) });
+        return;
+      }
       if (res.error) {
         setRoomError(res.error);
         pushPopup(res.error);
@@ -1696,6 +1763,54 @@ export default function App() {
 
       {/* ANIMATED 4-PHASE ROOM LOADING OVERLAY */}
       {loadingText && <LoadingScreen text={loadingText} />}
+
+      {/* SERVER CAPACITY / RATE-LIMIT WAITING QUEUE OVERLAY */}
+      {queueState && (
+        <div className="db-modal-backdrop" role="dialog" aria-modal="true">
+          <div className="db-modal db-queue-modal">
+            <div className="db-queue-badge">
+              🚦 Server Full ({queueState.activePlayers}/{queueState.maxCapacity} Players)
+            </div>
+            <h2 className="db-modal-title">Waiting for a Spot...</h2>
+            <p className="db-modal-desc">
+              Over {queueState.maxCapacity} players are currently playing. You will enter automatically as soon as someone leaves!
+            </p>
+            <div className="db-queue-stats">
+              <div className="db-queue-stat">
+                <span>Active Players</span>
+                <strong>{queueState.activePlayers} / {queueState.maxCapacity}</strong>
+              </div>
+              <div className="db-queue-stat">
+                <span>Queue Position</span>
+                <strong>#{queueState.queuePosition || 1}</strong>
+              </div>
+              <div className="db-queue-stat">
+                <span>Est. Wait Time</span>
+                <strong>~{queueState.estWaitSec}s</strong>
+              </div>
+            </div>
+            <div className="db-loading-bar-track" style={{ marginBottom: 16 }}>
+              <div
+                className="db-loading-bar-fill"
+                style={{ width: `${Math.min(100, (queueState.activePlayers / queueState.maxCapacity) * 100)}%` }}
+              />
+            </div>
+            <button
+              type="button"
+              className="db-btn db-btn-red"
+              style={{ width: '100%' }}
+              onClick={() => {
+                if (wsRef.current?.readyState === 1) {
+                  wsRef.current.send(JSON.stringify({ type: 'leave_queue' }));
+                }
+                setQueueState(null);
+              }}
+            >
+              Leave Queue
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* NETWORK / RECONNECTING BANNER */}
       {screen !== 'home' && !isOnline && (networkState === 'offline' || networkState === 'reconnecting') && (

@@ -1,5 +1,30 @@
 import { supabase } from './supabase';
 
+export const MAX_SERVER_PLAYERS = 100;
+
+export async function getGlobalServerCapacity() {
+  if (!supabase) return { activePlayers: 0, maxCapacity: MAX_SERVER_PLAYERS, estWaitSec: 30 };
+  const [{ count }, { data: activeRooms }] = await Promise.all([
+    supabase.from('room_players').select('*', { count: 'exact', head: true }).eq('disconnected', false),
+    supabase.from('rooms').select('round, rounds, draw_time, phase').neq('phase', 'game_over').limit(25),
+  ]);
+
+  const activePlayers = count || 0;
+  let minRemaining = 90;
+  if (activeRooms && activeRooms.length > 0) {
+    for (const r of activeRooms) {
+      const remRounds = Math.max(0, (r.rounds || 3) - (r.round || 1));
+      const est = Math.round((r.draw_time || 60) * 0.5) + remRounds * (r.draw_time || 60);
+      if (est < minRemaining) minRemaining = est;
+    }
+  }
+  return {
+    activePlayers,
+    maxCapacity: MAX_SERVER_PLAYERS,
+    estWaitSec: Math.max(10, Math.min(300, minRemaining)),
+  };
+}
+
 export async function fetchLiveRooms() {
   if (!supabase) return [];
   const { data: rooms, error } = await supabase
@@ -61,6 +86,11 @@ export function subscribeRoomsList(onUpdate) {
 
 export async function createSupabaseRoom({ isPrivate, code, roomName, profile, config, playerId }) {
   if (!supabase) return { error: 'Supabase not configured' };
+
+  const cap = await getGlobalServerCapacity();
+  if (cap.activePlayers >= MAX_SERVER_PLAYERS) {
+    return { serverFull: true, ...cap };
+  }
 
   const roomRow = {
     code,
@@ -128,6 +158,13 @@ export async function joinSupabaseRoom({ code, targetRoomId, profile, playerId }
 
   const existingMe = (existingPlayers || []).find((p) => p.player_id === playerId);
   const activeCount = (existingPlayers || []).filter((p) => !p.disconnected).length;
+
+  if (!existingMe) {
+    const cap = await getGlobalServerCapacity();
+    if (cap.activePlayers >= MAX_SERVER_PLAYERS) {
+      return { serverFull: true, ...cap };
+    }
+  }
 
   if (!existingMe && activeCount >= room.max_players) {
     return { error: `Room "${clean}" is full!` };

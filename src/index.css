@@ -2166,6 +2166,52 @@ body,
   background: linear-gradient(90deg, #22c55e, #fde047);
 }
 
+/* SERVER RATE-LIMIT / WAITING QUEUE MODAL */
+.db-queue-modal {
+  text-align: center;
+}
+
+.db-queue-badge {
+  display: inline-block;
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+  font-size: 0.8rem;
+  font-weight: 900;
+  padding: 4px 12px;
+  border-radius: 99px;
+  margin-bottom: 10px;
+}
+
+.db-queue-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.db-queue-stat {
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.db-queue-stat span {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.db-queue-stat strong {
+  font-family: 'Fredoka', sans-serif;
+  font-size: 1rem;
+  color: #0f172a;
+}
+
 .db-loading-dots {
   display: flex;
   gap: 8px;

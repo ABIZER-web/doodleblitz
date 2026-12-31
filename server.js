@@ -8,6 +8,7 @@ import { GAME_MODES } from './src/data/gameModes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3001;
+const MAX_SERVER_PLAYERS = 100;
 const DIST_DIR = path.join(__dirname, 'dist');
 
 const MIME_TYPES = {
@@ -39,6 +40,56 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({ server, path: '/ws' });
 
 const rooms = new Map(); // code -> room
+const waitingQueue = []; // [{ ws, action, payload }]
+
+function getActivePlayerCount() {
+  let count = 0;
+  for (const r of rooms.values()) {
+    for (const p of r.players) {
+      if (!p.disconnected) count++;
+    }
+  }
+  return count;
+}
+
+function estimateWaitSeconds() {
+  let minRemaining = 90;
+  for (const r of rooms.values()) {
+    const remRounds = Math.max(0, (r.config.rounds || 3) - (r.round || 1));
+    const curTurnLeft = r.phase === 'drawing' ? (r.timeLeft || 30) : 15;
+    const est = curTurnLeft + remRounds * (r.config.drawTime || 60);
+    if (est < minRemaining) minRemaining = est;
+  }
+  return Math.max(10, Math.min(300, Math.round(minRemaining)));
+}
+
+function notifyQueue() {
+  const activePlayers = getActivePlayerCount();
+  const baseWait = estimateWaitSeconds();
+  for (let i = waitingQueue.length - 1; i >= 0; i--) {
+    const item = waitingQueue[i];
+    if (!item.ws || item.ws.readyState !== 1) {
+      waitingQueue.splice(i, 1);
+      continue;
+    }
+    if (activePlayers < MAX_SERVER_PLAYERS) {
+      waitingQueue.splice(i, 1);
+      item.ws.send(JSON.stringify({ type: 'queue_ready', payload: item.payload }));
+    } else {
+      item.ws.send(JSON.stringify({
+        type: 'server_full',
+        activePlayers,
+        maxCapacity: MAX_SERVER_PLAYERS,
+        queuePosition: i + 1,
+        estWaitSec: Math.max(10, baseWait + i * 15),
+      }));
+    }
+  }
+}
+
+setInterval(() => {
+  if (waitingQueue.length > 0) notifyQueue();
+}, 2000);
 
 function genCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -419,6 +470,7 @@ function removePlayerFromRoom(ws, reason = 'left') {
     room.savedScores.clear();
     rooms.delete(room.code);
     broadcastRoomsList();
+    notifyQueue();
     return;
   }
 
@@ -443,6 +495,7 @@ function removePlayerFromRoom(ws, reason = 'left') {
     syncRoomState(room);
   }
   broadcastRoomsList();
+  notifyQueue();
 }
 
 wss.on('connection', (ws) => {
@@ -468,8 +521,21 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (data.type === 'leave_queue') {
+      const qi = waitingQueue.findIndex((q) => q.ws === ws);
+      if (qi !== -1) waitingQueue.splice(qi, 1);
+      return;
+    }
+
     if (data.type === 'join_public') {
       removePlayerFromRoom(ws);
+      if (getActivePlayerCount() >= MAX_SERVER_PLAYERS) {
+        if (!waitingQueue.some((q) => q.ws === ws)) {
+          waitingQueue.push({ ws, payload: data });
+        }
+        notifyQueue();
+        return;
+      }
       const profile = data.profile || {};
       const player = {
         id: ws.playerId,
@@ -521,6 +587,13 @@ wss.on('connection', (ws) => {
 
     if (data.type === 'create_room') {
       removePlayerFromRoom(ws);
+      if (getActivePlayerCount() >= MAX_SERVER_PLAYERS) {
+        if (!waitingQueue.some((q) => q.ws === ws)) {
+          waitingQueue.push({ ws, payload: data });
+        }
+        notifyQueue();
+        return;
+      }
       const profile = data.profile || {};
       const player = {
         id: ws.playerId,
@@ -620,6 +693,14 @@ wss.on('connection', (ws) => {
         syncRoomState(room);
         broadcastRoomsList();
         sendTo(existing, { type: 'canvas_replay', ops: room.canvasOps });
+        return;
+      }
+
+      if (getActivePlayerCount() >= MAX_SERVER_PLAYERS) {
+        if (!waitingQueue.some((q) => q.ws === ws)) {
+          waitingQueue.push({ ws, payload: data });
+        }
+        notifyQueue();
         return;
       }
 
@@ -809,6 +890,8 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
+    const qi = waitingQueue.findIndex((q) => q.ws === ws);
+    if (qi !== -1) waitingQueue.splice(qi, 1);
     handleSocketDisconnect(ws);
   });
 });

@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Copy,
   Check,
+  Crown,
   Dices,
   Download,
   Play,

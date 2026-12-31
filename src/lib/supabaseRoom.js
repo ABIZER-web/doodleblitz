@@ -432,22 +432,23 @@ export async function leaveSupabaseRoom({ roomCode, playerId }) {
 }
 
 export async function recordLeaderboardEntry({ playerId, name, avatar, score, roundsPlayed }) {
-  if (!supabase || !score || score <= 0) return;
+  if (!supabase || !score || score <= 0 || tablesAvailable === false) return;
   try {
-    await supabase.from('leaderboard_entries').insert({
+    const { error } = await supabase.from('leaderboard_entries').insert({
       player_id: playerId,
       name: (name || 'Player').slice(0, 16),
       avatar: avatar || {},
       high_score: score,
       rounds_played: Math.max(1, Number(roundsPlayed) || 1),
     });
+    if (error) handleTableError(error);
   } catch {
     // ignore
   }
 }
 
 export async function fetchLeaderboard(period = 'daily') {
-  if (!supabase) return null;
+  if (!supabase || tablesAvailable === false) return null;
   const now = Date.now();
   const msMap = {
     daily: 24 * 60 * 60 * 1000,
@@ -463,7 +464,11 @@ export async function fetchLeaderboard(period = 'daily') {
       .order('high_score', { ascending: false })
       .limit(100);
 
-    if (error || !data) return null;
+    if (error) {
+      handleTableError(error);
+      return null;
+    }
+    if (!data) return null;
 
     const byPlayer = new Map();
     for (const row of data) {

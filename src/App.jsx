@@ -24,6 +24,9 @@ import {
   WifiOff,
   Wifi,
   Search,
+  Medal,
+  Flame,
+  Calendar,
 } from 'lucide-react';
 import { Logo } from './components/Logo';
 import { Avatar } from './components/Avatar';
@@ -54,6 +57,8 @@ import {
   createSupabaseRoom,
   joinSupabaseRoom,
   findOpenPublicRoom,
+  recordLeaderboardEntry,
+  fetchLeaderboard,
 } from './lib/supabaseRoom';
 
 const BOT_RANDOM_GUESSES = [
@@ -94,6 +99,54 @@ const PREMADE_ROOM_NAMES = [
 ];
 
 const ROOMS_PER_PAGE = 10;
+const LB_KEY = 'doodleblitz_leaderboard';
+
+const SEED_LEADERBOARD = [
+  { id: 'seed-1', name: 'PixelFox', avatar: { color: '#fb923c', eyes: 'wink', mouth: 'grin', hat: 'cap' }, highScore: 1480, roundsPlayed: 18, playedAt: Date.now() - 3600000 },
+  { id: 'seed-2', name: 'SketchCat', avatar: { color: '#c084fc', eyes: 'star', mouth: 'cat', hat: 'bow' }, highScore: 1320, roundsPlayed: 14, playedAt: Date.now() - 7200000 },
+  { id: 'seed-3', name: 'InkWizard', avatar: { color: '#38bdf8', eyes: 'cool', mouth: 'mustache', hat: 'halo' }, highScore: 1190, roundsPlayed: 12, playedAt: Date.now() - 86400000 * 2 },
+  { id: 'seed-4', name: 'NeonPanda', avatar: { color: '#4ade80', eyes: 'happy', mouth: 'tongue', hat: 'beanie' }, highScore: 980, roundsPlayed: 9, playedAt: Date.now() - 86400000 * 10 },
+];
+
+function saveLocalLeaderboard(entry) {
+  try {
+    const raw = localStorage.getItem(LB_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    list.push({ ...entry, playedAt: Date.now() });
+    localStorage.setItem(LB_KEY, JSON.stringify(list.slice(-100)));
+  } catch {
+    // ignore
+  }
+}
+
+function getLocalLeaderboard(period) {
+  const msMap = {
+    daily: 24 * 60 * 60 * 1000,
+    weekly: 7 * 24 * 60 * 60 * 1000,
+    monthly: 30 * 24 * 60 * 60 * 1000,
+  };
+  const cutoff = Date.now() - (msMap[period] || msMap.daily);
+  let stored = [];
+  try {
+    const raw = localStorage.getItem(LB_KEY);
+    stored = raw ? JSON.parse(raw) : [];
+  } catch {
+    stored = [];
+  }
+  const combined = [...stored, ...SEED_LEADERBOARD].filter((e) => (e.playedAt || 0) >= cutoff);
+  const byPlayer = new Map();
+  for (const e of combined) {
+    const key = e.name.toLowerCase();
+    const cur = byPlayer.get(key);
+    if (!cur) {
+      byPlayer.set(key, { ...e });
+    } else {
+      cur.highScore = Math.max(cur.highScore, e.highScore);
+      cur.roundsPlayed = (cur.roundsPlayed || 1) + (e.roundsPlayed || 1);
+    }
+  }
+  return Array.from(byPlayer.values()).sort((a, b) => b.highScore - a.highScore).slice(0, 25);
+}
 
 function pickPremadeRoomName() {
   return PREMADE_ROOM_NAMES[Math.floor(Math.random() * PREMADE_ROOM_NAMES.length)];
@@ -187,6 +240,9 @@ export default function App() {
   const [roomSearch, setRoomSearch] = useState('');
   const [roomPage, setRoomPage] = useState(1);
   const [customRoomName, setCustomRoomName] = useState(() => pickPremadeRoomName());
+  const [homeTab, setHomeTab] = useState('home'); // 'home' | 'rooms' | 'leaderboards'
+  const [lbPeriod, setLbPeriod] = useState('daily'); // 'daily' | 'weekly' | 'monthly'
+  const [lbEntries, setLbEntries] = useState(() => getLocalLeaderboard('daily'));
   const [lockedPromptRoom, setLockedPromptRoom] = useState(null);
   const [lockedCodeInput, setLockedCodeInput] = useState('');
   const [lobbyIsPrivate, setLobbyIsPrivate] = useState(true);
@@ -519,6 +575,47 @@ export default function App() {
       }
     };
   }, [closeWs, navigateTo, pushPopup, playerName]);
+
+  // Load Leaderboards when Leaderboards tab or period changes
+  useEffect(() => {
+    if (screen !== 'home' || homeTab !== 'leaderboards') return;
+    let active = true;
+    setLbEntries(getLocalLeaderboard(lbPeriod));
+    if (hasSupabase) {
+      fetchLeaderboard(lbPeriod).then((rows) => {
+        if (active && rows && rows.length > 0) {
+          setLbEntries(rows);
+        }
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [screen, homeTab, lbPeriod]);
+
+  // Save match score to Leaderboards when game ends
+  useEffect(() => {
+    if (screen !== 'game' || phase !== 'game_over') return;
+    const you = players.find((p) => p.isYou);
+    if (!you || you.score <= 0) return;
+    const entry = {
+      id: you.id,
+      name: you.name,
+      avatar: { color: you.color, eyes: you.eyes, mouth: you.mouth, hat: you.hat },
+      highScore: you.score,
+      roundsPlayed: config.rounds,
+    };
+    saveLocalLeaderboard(entry);
+    if (hasSupabase) {
+      recordLeaderboardEntry({
+        playerId: you.id,
+        name: you.name,
+        avatar: entry.avatar,
+        score: you.score,
+        roundsPlayed: config.rounds,
+      });
+    }
+  }, [screen, phase, players, config.rounds]);
 
   // Browser online/offline + heartbeat + auto-reconnect countdown
   useEffect(() => {
@@ -1512,200 +1609,296 @@ export default function App() {
         </div>
       )}
 
-      {/* HOME SCREEN */}
+      {/* HOME SCREEN (Full-screen Sliding Tabs: Home | Live Rooms | Leaderboards) */}
       {screen === 'home' && (
-        <main className="db-home">
-          <div className="db-home-top-actions">
-            <button type="button" className="db-icon-btn" onClick={toggleFullscreen} title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}>
-              {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-            </button>
-            <button type="button" className="db-icon-btn" onClick={() => setShowSettings(true)} title="Settings">
-              <Settings size={18} />
-            </button>
-          </div>
-
-          <header className="db-home-hero">
-            <Logo size="lg" />
-            <p className="db-home-tagline">
-              Draw Fast. Guess Faster. • <strong>{ALL_WORDS.length.toLocaleString()}+</strong> words
-            </p>
-            <div className="db-hero-avatars">
-              {BOT_PROFILES.map((b) => (
-                <Avatar key={b.id} {...b} size={40} />
-              ))}
-            </div>
-          </header>
-
-          <section className="db-card db-home-card">
-            {savedSession?.roomCode && (
-              <div className="db-rejoin-banner">
-                <div>
-                  <strong>Previous Room #{savedSession.roomCode}</strong>
-                  <span>Score preserved: {savedSession.score || 0} pts</span>
-                </div>
-                <button type="button" className="db-btn db-btn-green" onClick={handleRejoinSavedRoom}>
-                  <Wifi size={16} /> Rejoin Room
-                </button>
-              </div>
-            )}
-            <div className="db-input-row">
-              <input
-                type="text"
-                className="db-input"
-                placeholder="Enter your name..."
-                maxLength={16}
-                value={playerName}
-                onChange={(e) => setPlayerName(e.target.value)}
-              />
-              <select
-                className="db-select"
-                value={config.category}
-                onChange={(e) => setConfig((c) => ({ ...c, category: e.target.value }))}
-              >
-                {CATEGORY_NAMES.map((cat) => (
-                  <option key={cat} value={cat}>{cat}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="db-customizer">
-              <div className="db-customizer-arrows">
-                <button type="button" onClick={() => cycleAvatarPart('eyes', AVATAR_EYES, -1)} title="Previous eyes"><ChevronLeft size={18} /></button>
-                <button type="button" onClick={() => cycleAvatarPart('mouth', AVATAR_MOUTHS, -1)} title="Previous mouth"><ChevronLeft size={18} /></button>
-                <button type="button" onClick={() => cycleAvatarPart('color', AVATAR_COLORS, -1)} title="Previous color"><ChevronLeft size={18} /></button>
-                <button type="button" onClick={() => cycleAvatarPart('hat', AVATAR_HATS, -1)} title="Previous hat"><ChevronLeft size={18} /></button>
-              </div>
-              <div className="db-customizer-preview">
-                <Avatar {...avatar} size={86} />
-                <button type="button" className="db-dice-btn" onClick={randomizeAvatar} title="Randomize Avatar">
-                  <Dices size={18} />
-                </button>
-              </div>
-              <div className="db-customizer-arrows">
-                <button type="button" onClick={() => cycleAvatarPart('eyes', AVATAR_EYES, 1)} title="Next eyes"><ChevronRight size={18} /></button>
-                <button type="button" onClick={() => cycleAvatarPart('mouth', AVATAR_MOUTHS, 1)} title="Next mouth"><ChevronRight size={18} /></button>
-                <button type="button" onClick={() => cycleAvatarPart('color', AVATAR_COLORS, 1)} title="Next color"><ChevronRight size={18} /></button>
-                <button type="button" onClick={() => cycleAvatarPart('hat', AVATAR_HATS, 1)} title="Next hat"><ChevronRight size={18} /></button>
-              </div>
-            </div>
-
-            <div className="db-home-actions">
-              <button type="button" className="db-btn db-btn-green db-btn-xl" onClick={handlePlayPublic}>
-                <Play size={20} fill="currentColor" /> Play! (Public Online)
-              </button>
-              <div className="db-split-actions">
-                <button type="button" className="db-btn db-btn-blue" onClick={() => handleOpenPrivateLobby(false)}>
-                  <Unlock size={17} /> Host Public Room
-                </button>
-                <button type="button" className="db-btn db-btn-blue" onClick={() => handleOpenPrivateLobby(true)}>
-                  <Lock size={17} /> Create Private Room
-                </button>
-              </div>
-
-              <form className="db-join-row" onSubmit={(e) => handleJoinByCode(e)}>
-                <input
-                  type="text"
-                  className="db-input"
-                  placeholder="Enter Room Code..."
-                  maxLength={12}
-                  value={joinCodeInput}
-                  onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
-                />
-                <button type="submit" className="db-btn db-btn-amber">
-                  <LogIn size={18} /> Join
-                </button>
-              </form>
-              {roomError && <div className="db-msg-warn" style={{ textAlign: 'center', fontSize: '0.85rem' }}>{roomError}</div>}
-
-              {installPrompt && (
-                <button type="button" className="db-btn db-btn-amber" onClick={handleInstallPwa}>
-                  <Download size={18} /> Install PWA App
-                </button>
-              )}
-            </div>
-          </section>
-
-          {/* LIVE ROOMS BROWSER (PUBLIC UNLOCKED & PRIVATE LOCKED) */}
-          <section className="db-card db-rooms-card">
-            <div className="db-rooms-header">
-              <h3 className="db-rooms-title">Live Rooms ({filteredRooms.length})</h3>
-              <div className="db-rooms-tabs">
-                <button type="button" className={roomTab === 'all' ? 'active' : ''} onClick={() => { setRoomTab('all'); setRoomPage(1); }}>All</button>
-                <button type="button" className={roomTab === 'public' ? 'active' : ''} onClick={() => { setRoomTab('public'); setRoomPage(1); }}>Public 🔓</button>
-                <button type="button" className={roomTab === 'private' ? 'active' : ''} onClick={() => { setRoomTab('private'); setRoomPage(1); }}>Private 🔒</button>
-              </div>
-            </div>
-
-            <div className="db-rooms-search-wrap">
-              <Search size={15} className="db-rooms-search-icon" />
-              <input
-                type="text"
-                className="db-rooms-search-input"
-                placeholder="Search public or private room name..."
-                value={roomSearch}
-                onChange={(e) => {
-                  setRoomSearch(e.target.value);
-                  setRoomPage(1);
+        <main className="db-home db-home-full">
+          <div className="db-home-top-bar">
+            <div className="db-sliding-nav" role="tablist" aria-label="Main navigation">
+              <span
+                className="db-sliding-pill"
+                style={{
+                  transform: `translateX(${homeTab === 'home' ? 0 : homeTab === 'rooms' ? 100 : 200}%)`,
                 }}
               />
+              <button
+                type="button"
+                role="tab"
+                aria-selected={homeTab === 'home'}
+                className={homeTab === 'home' ? 'active' : ''}
+                onClick={() => setHomeTab('home')}
+              >
+                Home
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={homeTab === 'rooms'}
+                className={homeTab === 'rooms' ? 'active' : ''}
+                onClick={() => setHomeTab('rooms')}
+              >
+                Rooms ({liveRooms.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={homeTab === 'leaderboards'}
+                className={homeTab === 'leaderboards' ? 'active' : ''}
+                onClick={() => setHomeTab('leaderboards')}
+              >
+                Leaderboards
+              </button>
             </div>
 
-            <div className="db-rooms-list">
-              {pagedRooms.map((r) => (
-                <div key={r.id} className="db-room-item">
-                  <div className="db-room-item-info">
-                    <span className={`db-lock-badge ${r.isPrivate ? 'locked' : 'unlocked'}`}>
-                      {r.isPrivate ? <Lock size={13} /> : <Unlock size={13} />}
-                    </span>
-                    <div>
-                      <div className="db-room-item-name">{r.name}</div>
-                      <div className="db-room-item-meta">
-                        {r.playerCount}/{r.maxPlayers} players • {GAME_MODES[r.modeId]?.name || 'Classic'} • Round {r.round}/{r.totalRounds}
+            <div className="db-home-top-actions" style={{ width: 'auto' }}>
+              <button type="button" className="db-icon-btn" onClick={toggleFullscreen} title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}>
+                {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+              </button>
+              <button type="button" className="db-icon-btn" onClick={() => setShowSettings(true)} title="Settings">
+                <Settings size={18} />
+              </button>
+            </div>
+          </div>
+
+          <div className="db-tab-viewport">
+            <div
+              className="db-tab-track"
+              style={{
+                transform: `translateX(-${homeTab === 'home' ? 0 : homeTab === 'rooms' ? 33.3333 : 66.6667}%)`,
+              }}
+            >
+              {/* SLIDE 1: HOME */}
+              <div className="db-tab-slide">
+                <header className="db-home-hero">
+                  <Logo size="lg" />
+                  <p className="db-home-tagline">
+                    Draw Fast. Guess Faster. • <strong>{ALL_WORDS.length.toLocaleString()}+</strong> words
+                  </p>
+                  <div className="db-hero-avatars">
+                    {BOT_PROFILES.map((b) => (
+                      <Avatar key={b.id} {...b} size={40} />
+                    ))}
+                  </div>
+                </header>
+
+                <section className="db-card db-home-card">
+                  {savedSession?.roomCode && (
+                    <div className="db-rejoin-banner">
+                      <div>
+                        <strong>Previous Room #{savedSession.roomCode}</strong>
+                        <span>Score preserved: {savedSession.score || 0} pts</span>
                       </div>
+                      <button type="button" className="db-btn db-btn-green" onClick={handleRejoinSavedRoom}>
+                        <Wifi size={16} /> Rejoin Room
+                      </button>
+                    </div>
+                  )}
+                  <div className="db-input-row">
+                    <input
+                      type="text"
+                      className="db-input"
+                      placeholder="Enter your name..."
+                      maxLength={16}
+                      value={playerName}
+                      onChange={(e) => setPlayerName(e.target.value)}
+                    />
+                    <select
+                      className="db-select"
+                      value={config.category}
+                      onChange={(e) => setConfig((c) => ({ ...c, category: e.target.value }))}
+                    >
+                      {CATEGORY_NAMES.map((cat) => (
+                        <option key={cat} value={cat}>{cat}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="db-customizer">
+                    <div className="db-customizer-arrows">
+                      <button type="button" onClick={() => cycleAvatarPart('eyes', AVATAR_EYES, -1)} title="Previous eyes"><ChevronLeft size={18} /></button>
+                      <button type="button" onClick={() => cycleAvatarPart('mouth', AVATAR_MOUTHS, -1)} title="Previous mouth"><ChevronLeft size={18} /></button>
+                      <button type="button" onClick={() => cycleAvatarPart('color', AVATAR_COLORS, -1)} title="Previous color"><ChevronLeft size={18} /></button>
+                      <button type="button" onClick={() => cycleAvatarPart('hat', AVATAR_HATS, -1)} title="Previous hat"><ChevronLeft size={18} /></button>
+                    </div>
+                    <div className="db-customizer-preview">
+                      <Avatar {...avatar} size={86} />
+                      <button type="button" className="db-dice-btn" onClick={randomizeAvatar} title="Randomize Avatar">
+                        <Dices size={18} />
+                      </button>
+                    </div>
+                    <div className="db-customizer-arrows">
+                      <button type="button" onClick={() => cycleAvatarPart('eyes', AVATAR_EYES, 1)} title="Next eyes"><ChevronRight size={18} /></button>
+                      <button type="button" onClick={() => cycleAvatarPart('mouth', AVATAR_MOUTHS, 1)} title="Next mouth"><ChevronRight size={18} /></button>
+                      <button type="button" onClick={() => cycleAvatarPart('color', AVATAR_COLORS, 1)} title="Next color"><ChevronRight size={18} /></button>
+                      <button type="button" onClick={() => cycleAvatarPart('hat', AVATAR_HATS, 1)} title="Next hat"><ChevronRight size={18} /></button>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className={`db-btn-sm ${r.isPrivate ? 'db-btn-lock' : 'db-btn-unlock'}`}
-                    onClick={() => handleRoomCardClick(r)}
-                  >
-                    {r.isPrivate ? 'Enter Code' : 'Join'}
-                  </button>
-                </div>
-              ))}
-              {pagedRooms.length === 0 && (
-                <div className="db-rooms-empty">
-                  {roomSearch
-                    ? `No rooms matching "${roomSearch}".`
-                    : <>No active rooms yet — click <strong>Play!</strong> or <strong>Host Public/Private Room</strong> above!</>}
-                </div>
-              )}
-            </div>
 
-            {totalRoomPages > 1 && (
-              <div className="db-rooms-pagination">
-                <button
-                  type="button"
-                  className="db-btn-sm"
-                  disabled={safeRoomPage <= 1}
-                  onClick={() => setRoomPage((p) => Math.max(1, p - 1))}
-                >
-                  <ChevronLeft size={14} /> Previous
-                </button>
-                <span className="db-page-indicator">
-                  Page {safeRoomPage} of {totalRoomPages}
-                </span>
-                <button
-                  type="button"
-                  className="db-btn-sm"
-                  disabled={safeRoomPage >= totalRoomPages}
-                  onClick={() => setRoomPage((p) => Math.min(totalRoomPages, p + 1))}
-                >
-                  Next <ChevronRight size={14} />
-                </button>
+                  <div className="db-home-actions">
+                    <button type="button" className="db-btn db-btn-green db-btn-xl" onClick={handlePlayPublic}>
+                      <Play size={20} fill="currentColor" /> Play! (Public Online)
+                    </button>
+                    <div className="db-split-actions">
+                      <button type="button" className="db-btn db-btn-blue" onClick={() => handleOpenPrivateLobby(false)}>
+                        <Unlock size={17} /> Host Public Room
+                      </button>
+                      <button type="button" className="db-btn db-btn-blue" onClick={() => handleOpenPrivateLobby(true)}>
+                        <Lock size={17} /> Create Private Room
+                      </button>
+                    </div>
+
+                    <form className="db-join-row" onSubmit={(e) => handleJoinByCode(e)}>
+                      <input
+                        type="text"
+                        className="db-input"
+                        placeholder="Enter Room Code..."
+                        maxLength={12}
+                        value={joinCodeInput}
+                        onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                      />
+                      <button type="submit" className="db-btn db-btn-amber">
+                        <LogIn size={18} /> Join
+                      </button>
+                    </form>
+                    {roomError && <div className="db-msg-warn" style={{ textAlign: 'center', fontSize: '0.85rem' }}>{roomError}</div>}
+
+                    {installPrompt && (
+                      <button type="button" className="db-btn db-btn-amber" onClick={handleInstallPwa}>
+                        <Download size={18} /> Install PWA App
+                      </button>
+                    )}
+                  </div>
+                </section>
               </div>
-            )}
-          </section>
+
+              {/* SLIDE 2: LIVE ROOMS BROWSER */}
+              <div className="db-tab-slide">
+                <section className="db-card db-rooms-card">
+                  <div className="db-rooms-header">
+                    <h3 className="db-rooms-title">Live Rooms ({filteredRooms.length})</h3>
+                    <div className="db-rooms-tabs">
+                      <button type="button" className={roomTab === 'all' ? 'active' : ''} onClick={() => { setRoomTab('all'); setRoomPage(1); }}>All</button>
+                      <button type="button" className={roomTab === 'public' ? 'active' : ''} onClick={() => { setRoomTab('public'); setRoomPage(1); }}>Public 🔓</button>
+                      <button type="button" className={roomTab === 'private' ? 'active' : ''} onClick={() => { setRoomTab('private'); setRoomPage(1); }}>Private 🔒</button>
+                    </div>
+                  </div>
+
+                  <div className="db-rooms-search-wrap">
+                    <Search size={15} className="db-rooms-search-icon" />
+                    <input
+                      type="text"
+                      className="db-rooms-search-input"
+                      placeholder="Search public or private room name..."
+                      value={roomSearch}
+                      onChange={(e) => {
+                        setRoomSearch(e.target.value);
+                        setRoomPage(1);
+                      }}
+                    />
+                  </div>
+
+                  <div className="db-rooms-list">
+                    {pagedRooms.map((r) => (
+                      <div key={r.id} className="db-room-item">
+                        <div className="db-room-item-info">
+                          <span className={`db-lock-badge ${r.isPrivate ? 'locked' : 'unlocked'}`}>
+                            {r.isPrivate ? <Lock size={13} /> : <Unlock size={13} />}
+                          </span>
+                          <div>
+                            <div className="db-room-item-name">{r.name}</div>
+                            <div className="db-room-item-meta">
+                              {r.playerCount}/{r.maxPlayers} players • {GAME_MODES[r.modeId]?.name || 'Classic'} • Round {r.round}/{r.totalRounds}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className={`db-btn-sm ${r.isPrivate ? 'db-btn-lock' : 'db-btn-unlock'}`}
+                          onClick={() => handleRoomCardClick(r)}
+                        >
+                          {r.isPrivate ? 'Enter Code' : 'Join'}
+                        </button>
+                      </div>
+                    ))}
+                    {pagedRooms.length === 0 && (
+                      <div className="db-rooms-empty">
+                        {roomSearch
+                          ? `No rooms matching "${roomSearch}".`
+                          : <>No active rooms yet — go to <strong>Home</strong> and click <strong>Play!</strong> or <strong>Host Room</strong>!</>}
+                      </div>
+                    )}
+                  </div>
+
+                  {totalRoomPages > 1 && (
+                    <div className="db-rooms-pagination">
+                      <button
+                        type="button"
+                        className="db-btn-sm"
+                        disabled={safeRoomPage <= 1}
+                        onClick={() => setRoomPage((p) => Math.max(1, p - 1))}
+                      >
+                        <ChevronLeft size={14} /> Previous
+                      </button>
+                      <span className="db-page-indicator">
+                        Page {safeRoomPage} of {totalRoomPages}
+                      </span>
+                      <button
+                        type="button"
+                        className="db-btn-sm"
+                        disabled={safeRoomPage >= totalRoomPages}
+                        onClick={() => setRoomPage((p) => Math.min(totalRoomPages, p + 1))}
+                      >
+                        Next <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  )}
+                </section>
+              </div>
+
+              {/* SLIDE 3: LEADERBOARDS (DAILY / WEEKLY / MONTHLY) */}
+              <div className="db-tab-slide">
+                <section className="db-card db-lb-card">
+                  <div className="db-rooms-header">
+                    <h3 className="db-rooms-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Trophy size={20} style={{ color: '#fde047' }} /> Top Leaderboards
+                    </h3>
+                    <div className="db-rooms-tabs">
+                      <button type="button" className={lbPeriod === 'daily' ? 'active' : ''} onClick={() => setLbPeriod('daily')}>
+                        <Flame size={12} /> Daily
+                      </button>
+                      <button type="button" className={lbPeriod === 'weekly' ? 'active' : ''} onClick={() => setLbPeriod('weekly')}>
+                        <Medal size={12} /> Weekly
+                      </button>
+                      <button type="button" className={lbPeriod === 'monthly' ? 'active' : ''} onClick={() => setLbPeriod('monthly')}>
+                        <Calendar size={12} /> Monthly
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="db-lb-list">
+                    {lbEntries.map((entry, idx) => {
+                      const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+                      return (
+                        <div key={`${entry.id}-${idx}`} className={`db-lb-row ${idx < 3 ? `top-${idx + 1}` : ''}`}>
+                          <span className="db-lb-rank">{medal}</span>
+                          <Avatar {...(entry.avatar || {})} size={38} isCrown={idx === 0} />
+                          <div className="db-lb-info">
+                            <div className="db-lb-name">{entry.name}</div>
+                            <div className="db-lb-rounds">{entry.roundsPlayed} rounds played</div>
+                          </div>
+                          <div className="db-lb-score">{entry.highScore.toLocaleString()} pts</div>
+                        </div>
+                      );
+                    })}
+                    {lbEntries.length === 0 && (
+                      <div className="db-rooms-empty">
+                        No scores recorded for this period yet — play a match to claim #1!
+                      </div>
+                    )}
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
         </main>
       )}
 

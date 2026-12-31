@@ -162,3 +162,56 @@ export async function findOpenPublicRoom() {
   const list = await fetchLiveRooms();
   return list.find((r) => !r.isPrivate && r.playerCount < r.maxPlayers) || null;
 }
+
+export async function recordLeaderboardEntry({ playerId, name, avatar, score, roundsPlayed }) {
+  if (!supabase || !score || score <= 0) return;
+  await supabase.from('leaderboard_entries').insert({
+    player_id: playerId,
+    name: (name || 'Player').slice(0, 16),
+    avatar: avatar || {},
+    high_score: score,
+    rounds_played: Math.max(1, Number(roundsPlayed) || 1),
+  });
+}
+
+export async function fetchLeaderboard(period = 'daily') {
+  if (!supabase) return null;
+  const now = Date.now();
+  const msMap = {
+    daily: 24 * 60 * 60 * 1000,
+    weekly: 7 * 24 * 60 * 60 * 1000,
+    monthly: 30 * 24 * 60 * 60 * 1000,
+  };
+  const since = new Date(now - (msMap[period] || msMap.daily)).toISOString();
+  const { data, error } = await supabase
+    .from('leaderboard_entries')
+    .select('player_id, name, avatar, high_score, rounds_played, played_at')
+    .gte('played_at', since)
+    .order('high_score', { ascending: false })
+    .limit(100);
+
+  if (error || !data) return null;
+
+  // Aggregate by player_id/name: keep highest score and sum rounds_played
+  const byPlayer = new Map();
+  for (const row of data) {
+    const key = `${row.player_id}:${row.name.toLowerCase()}`;
+    const existing = byPlayer.get(key);
+    if (!existing) {
+      byPlayer.set(key, {
+        id: row.player_id,
+        name: row.name,
+        avatar: row.avatar || {},
+        highScore: row.high_score,
+        roundsPlayed: row.rounds_played || 1,
+      });
+    } else {
+      existing.highScore = Math.max(existing.highScore, row.high_score);
+      existing.roundsPlayed += row.rounds_played || 1;
+    }
+  }
+
+  return Array.from(byPlayer.values())
+    .sort((a, b) => b.highScore - a.highScore)
+    .slice(0, 25);
+}

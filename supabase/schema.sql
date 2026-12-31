@@ -95,3 +95,27 @@ begin
     alter publication supabase_realtime add table public.room_players;
   end if;
 end $$;
+
+-- Global Leaderboards (Daily / Weekly / Monthly)
+create table if not exists public.leaderboard_entries (
+  id uuid primary key default gen_random_uuid(),
+  player_id text not null,
+  name text not null,
+  avatar jsonb not null default '{}'::jsonb,
+  high_score integer not null default 0,
+  rounds_played integer not null default 1,
+  played_at timestamptz not null default now()
+);
+
+create index if not exists idx_leaderboard_played_at on public.leaderboard_entries (played_at desc, high_score desc);
+
+alter table public.leaderboard_entries enable row level security;
+grant select, insert on public.leaderboard_entries to anon, authenticated;
+
+drop policy if exists "leaderboard_select_all" on public.leaderboard_entries;
+create policy "leaderboard_select_all" on public.leaderboard_entries
+  for select to anon, authenticated using (true);
+
+drop policy if exists "leaderboard_insert_all" on public.leaderboard_entries;
+create policy "leaderboard_insert_all" on public.leaderboard_entries
+  for insert to anon, authenticated with check (true);

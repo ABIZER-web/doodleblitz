@@ -159,6 +159,8 @@ export default function App() {
   const [networkState, setNetworkState] = useState(navigator.onLine ? 'online' : 'offline'); // 'online' | 'reconnecting' | 'offline'
   const [reconnectCountdown, setReconnectCountdown] = useState(0);
   const [savedSession, setSavedSession] = useState(() => loadSavedSession());
+  const [loadingText, setLoadingText] = useState('');
+  const [lobbyError, setLobbyError] = useState('');
   const reconnectAttemptRef = useRef(0);
   const intentionalLeaveRef = useRef(false);
 
@@ -772,21 +774,26 @@ export default function App() {
 
   // Public Online Play (Supabase -> WebSocket -> Local Bot fallback)
   const handlePlayPublic = async () => {
+    setLoadingText('Finding an open public room...');
     if (hasSupabase) {
       const pid = getPersistentPlayerId();
       const profile = getProfilePayload();
       const open = await findOpenPublicRoom();
       if (open?.code) {
+        setLoadingText(`Entering Room #${open.code}...`);
         const res = await joinSupabaseRoom({ code: open.code, profile, playerId: pid });
         if (res.room) {
           connectSupabaseRoom(res.room, pid);
+          setLoadingText('');
           return;
         }
       }
       const code = makeRandomCode();
+      setLoadingText(`Creating Public Room #${code}...`);
       const res = await createSupabaseRoom({ isPrivate: false, code, profile, config, playerId: pid });
       if (res.room) {
         connectSupabaseRoom(res.room, pid);
+        setLoadingText('');
         return;
       }
     }
@@ -796,16 +803,22 @@ export default function App() {
         profile: getProfilePayload(),
         config: { modeId: config.modeId, category: config.category },
       },
-      startLocalBotMatch
+      () => {
+        setLoadingText('');
+        startLocalBotMatch();
+      }
     );
+    setTimeout(() => setLoadingText(''), 1200);
   };
 
   // Create Public or Private Room
   const handleOpenPrivateLobby = async (isPriv = true) => {
     setLobbyIsPrivate(isPriv);
+    setLobbyError('');
     const code = makeRandomCode();
     setCustomRoomCode(code);
     setRoomCode(code);
+    setLoadingText(isPriv ? 'Creating Private Room...' : 'Opening Public Room...');
     if (hasSupabase) {
       const pid = getPersistentPlayerId();
       const res = await createSupabaseRoom({
@@ -817,6 +830,7 @@ export default function App() {
       });
       if (res.room) {
         connectSupabaseRoom(res.room, pid);
+        setLoadingText('');
         return;
       }
     }
@@ -831,8 +845,12 @@ export default function App() {
           customWords: config.customWordsText.split(',').map((w) => w.trim()).filter(Boolean),
         },
       },
-      () => navigateTo('lobby')
+      () => {
+        setLoadingText('');
+        navigateTo('lobby');
+      }
     );
+    setTimeout(() => setLoadingText(''), 1200);
   };
 
   // Join by Room Code (or from Rooms tab)
@@ -840,9 +858,11 @@ export default function App() {
     e?.preventDefault();
     const code = (overrideCode ?? joinCodeInput).trim().toUpperCase();
     if (!code) return;
+    setLoadingText(`Entering Room #${code}...`);
     if (hasSupabase) {
       const pid = getPersistentPlayerId();
       const res = await joinSupabaseRoom({ code, targetRoomId, profile: getProfilePayload(), playerId: pid });
+      setLoadingText('');
       if (res.error) {
         setRoomError(res.error);
         pushPopup(res.error);
@@ -862,8 +882,12 @@ export default function App() {
         prevPlayerId: sess?.roomCode === code ? sess.playerId : undefined,
         profile: getProfilePayload(),
       },
-      () => setRoomError('Could not connect to multiplayer server.')
+      () => {
+        setLoadingText('');
+        setRoomError('Could not connect to multiplayer server.');
+      }
     );
+    setTimeout(() => setLoadingText(''), 1200);
   };
 
   const handleRejoinSavedRoom = () => {
@@ -890,6 +914,17 @@ export default function App() {
   };
 
   const handleStartFromLobby = async () => {
+    const humanCount = Math.max(1, players.length);
+    const totalAvailable = humanCount + (players.length <= 1 ? Number(config.botCount || 0) : 0);
+    if (totalAvailable < 2) {
+      setLobbyError('You need at least 2 players to start the game!');
+      pushPopup('Need at least 2 players to start!');
+      return;
+    }
+    setLobbyError('');
+    setLoadingText('Starting match...');
+    setTimeout(() => setLoadingText(''), 900);
+
     if (hasSupabase && sbChannelRef.current && supabase) {
       await supabase
         .from('rooms')
@@ -1379,6 +1414,19 @@ export default function App() {
         ))}
       </div>
 
+      {/* ANIMATED ROOM LOADING OVERLAY */}
+      {loadingText && (
+        <div className="db-loading-backdrop" role="status" aria-live="polite">
+          <div className="db-loading-card">
+            <Logo size="lg" />
+            <div className="db-loading-dots">
+              <span /><span /><span />
+            </div>
+            <p className="db-loading-text">{loadingText}</p>
+          </div>
+        </div>
+      )}
+
       {/* NETWORK / RECONNECTING BANNER */}
       {screen !== 'home' && !isOnline && (networkState === 'offline' || networkState === 'reconnecting') && (
         <div className="db-net-banner" role="status">
@@ -1581,7 +1629,17 @@ export default function App() {
 
           <section className="db-card db-lobby-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
-              <h2 className="db-section-title" style={{ margin: 0 }}>Private Room Settings</h2>
+              <div>
+                <h2 className="db-section-title" style={{ margin: 0 }}>
+                  {lobbyIsPrivate ? 'Private Room Settings' : 'Public Room Settings'}
+                </h2>
+                <div className="db-waiting-friends">
+                  <span className="db-pulse-dot" />
+                  {players.length > 1
+                    ? `${players.length} players ready in room`
+                    : 'Waiting for your friends to join...'}
+                </div>
+              </div>
               <button type="button" className="db-room-pill" onClick={copyRoomInviteLink}>
                 {copiedInvite ? <Check size={14} /> : <Copy size={14} />}
                 Code: {roomCode}
@@ -1607,12 +1665,12 @@ export default function App() {
 
             <div className="db-lobby-grid">
               <label className="db-field">
-                <span>Max Players (10 / 20 / 30)</span>
+                <span>Max Players (2 - 30)</span>
                 <select
                   value={config.maxPlayers}
                   onChange={(e) => setConfig((c) => ({ ...c, maxPlayers: Number(e.target.value) }))}
                 >
-                  {[4, 8, 10, 15, 20, 25, 30].map((n) => (
+                  {[2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30].map((n) => (
                     <option key={n} value={n}>{n} Players</option>
                   ))}
                 </select>
@@ -1648,12 +1706,12 @@ export default function App() {
               </label>
 
               <label className="db-field">
-                <span>Drawtime (sec)</span>
+                <span>Drawtime (seconds)</span>
                 <select
                   value={config.drawTime}
                   onChange={(e) => setConfig((c) => ({ ...c, drawTime: Number(e.target.value) }))}
                 >
-                  {[35, 50, 60, 80, 100, 120].map((s) => (
+                  {[15, 20, 30, 40, 50, 60, 70, 80, 90, 100, 120, 150, 180, 210, 240].map((s) => (
                     <option key={s} value={s}>{s}s</option>
                   ))}
                 </select>
@@ -1665,8 +1723,20 @@ export default function App() {
                   value={config.rounds}
                   onChange={(e) => setConfig((c) => ({ ...c, rounds: Number(e.target.value) }))}
                 >
-                  {[2, 3, 4, 5, 7].map((r) => (
+                  {[2, 3, 4, 5, 6, 7, 8, 9, 10].map((r) => (
                     <option key={r} value={r}>{r} Rounds</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="db-field">
+                <span>Word Count</span>
+                <select
+                  value={config.wordCount}
+                  onChange={(e) => setConfig((c) => ({ ...c, wordCount: Number(e.target.value) }))}
+                >
+                  {[1, 2, 3, 4, 5].map((w) => (
+                    <option key={w} value={w}>{w} Words</option>
                   ))}
                 </select>
               </label>
@@ -1677,11 +1747,9 @@ export default function App() {
                   value={config.maxHints}
                   onChange={(e) => setConfig((c) => ({ ...c, maxHints: Number(e.target.value) }))}
                 >
-                  <option value={0}>0 (No Hints)</option>
-                  <option value={1}>1 Hint</option>
-                  <option value={2}>2 Hints</option>
-                  <option value={3}>3 Hints</option>
-                  <option value={4}>4 Hints</option>
+                  {[0, 1, 2, 3, 4, 5].map((h) => (
+                    <option key={h} value={h}>{h === 0 ? '0 (No Hints)' : `${h} Hint${h > 1 ? 's' : ''}`}</option>
+                  ))}
                 </select>
               </label>
 
@@ -1717,6 +1785,12 @@ export default function App() {
                 onChange={(e) => setConfig((c) => ({ ...c, customWordsText: e.target.value }))}
               />
             </div>
+
+            {lobbyError && (
+              <div className="db-lobby-error">
+                {lobbyError}
+              </div>
+            )}
 
             <div className="db-lobby-footer">
               <button type="button" className="db-btn db-btn-blue" onClick={copyRoomInviteLink}>

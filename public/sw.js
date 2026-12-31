@@ -1,4 +1,4 @@
-const CACHE_NAME = 'doodleblitz-v10';
+const CACHE_NAME = 'doodleblitz-v11';
 const ASSETS = [
   '/',
   '/index.html',

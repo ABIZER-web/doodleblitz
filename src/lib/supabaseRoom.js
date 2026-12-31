@@ -7,7 +7,7 @@ export async function fetchLiveRooms() {
     .select('code, name, is_private, max_players, mode_id, round, rounds, phase, updated_at')
     .neq('phase', 'game_over')
     .order('updated_at', { ascending: false })
-    .limit(30);
+    .limit(200);
 
   if (error || !rooms) return [];
 
@@ -59,12 +59,12 @@ export function subscribeRoomsList(onUpdate) {
   };
 }
 
-export async function createSupabaseRoom({ isPrivate, code, profile, config, playerId }) {
+export async function createSupabaseRoom({ isPrivate, code, roomName, profile, config, playerId }) {
   if (!supabase) return { error: 'Supabase not configured' };
 
   const roomRow = {
     code,
-    name: isPrivate ? 'Private Room' : `Public Room #${code}`,
+    name: (roomName || '').trim() || (isPrivate ? `Private Room #${code}` : `Public Room #${code}`),
     is_private: Boolean(isPrivate),
     owner_id: playerId,
     max_players: Math.min(30, Math.max(2, Number(config.maxPlayers) || 10)),

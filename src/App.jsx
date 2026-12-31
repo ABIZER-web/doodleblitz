@@ -23,6 +23,7 @@ import {
   RefreshCw,
   WifiOff,
   Wifi,
+  Search,
 } from 'lucide-react';
 import { Logo } from './components/Logo';
 import { Avatar } from './components/Avatar';
@@ -79,6 +80,23 @@ function saveSession(data) {
   } catch {
     // ignore
   }
+}
+
+const PREMADE_ROOM_NAMES = [
+  'Neon Sketch Arena',
+  'Blitz Party Lounge',
+  'Midnight Doodle Club',
+  'Turbo Ink Studio',
+  'Chaos Canvas',
+  'Pixel Masters Hall',
+  'Speed Draw Hub',
+  'Rainbow Sketchers',
+];
+
+const ROOMS_PER_PAGE = 10;
+
+function pickPremadeRoomName() {
+  return PREMADE_ROOM_NAMES[Math.floor(Math.random() * PREMADE_ROOM_NAMES.length)];
 }
 
 function isLocalWsHost() {
@@ -166,6 +184,9 @@ export default function App() {
   const [localKickCounts, setLocalKickCounts] = useState({});
   const [liveRooms, setLiveRooms] = useState([]);
   const [roomTab, setRoomTab] = useState('all'); // 'all' | 'public' | 'private'
+  const [roomSearch, setRoomSearch] = useState('');
+  const [roomPage, setRoomPage] = useState(1);
+  const [customRoomName, setCustomRoomName] = useState(() => pickPremadeRoomName());
   const [lockedPromptRoom, setLockedPromptRoom] = useState(null);
   const [lockedCodeInput, setLockedCodeInput] = useState('');
   const [lobbyIsPrivate, setLobbyIsPrivate] = useState(true);
@@ -842,7 +863,9 @@ export default function App() {
     setLobbyIsPrivate(isPriv);
     setLobbyError('');
     const code = makeRandomCode();
+    const defaultName = pickPremadeRoomName();
     setCustomRoomCode(code);
+    setCustomRoomName(defaultName);
     setRoomCode(code);
     setLoadingText(isPriv ? 'Creating Private Room...' : 'Opening Public Room...');
     if (hasSupabase) {
@@ -850,6 +873,7 @@ export default function App() {
       const res = await createSupabaseRoom({
         isPrivate: isPriv,
         code,
+        roomName: defaultName,
         profile: getProfilePayload(),
         config,
         playerId: pid,
@@ -865,6 +889,7 @@ export default function App() {
         type: 'create_room',
         isPrivate: isPriv,
         customCode: code,
+        roomName: defaultName,
         profile: getProfilePayload(),
         config: {
           ...config,
@@ -955,6 +980,7 @@ export default function App() {
       await supabase
         .from('rooms')
         .update({
+          name: (customRoomName || '').trim() || (lobbyIsPrivate ? `Private Room #${roomCode}` : `Public Room #${roomCode}`),
           phase: 'round_intro',
           round: 1,
           mode_id: config.modeId,
@@ -974,6 +1000,7 @@ export default function App() {
     if (isOnline && wsRef.current?.readyState === 1) {
       wsRef.current.send(JSON.stringify({
         type: 'start_private',
+        roomName: customRoomName,
         botCount: players.length <= 1 ? config.botCount : 0,
         config: {
           ...config,
@@ -1320,6 +1347,25 @@ export default function App() {
     setInstallPrompt(null);
   };
 
+  const filteredRooms = useMemo(() => {
+    const q = roomSearch.trim().toLowerCase();
+    return liveRooms.filter((r) => {
+      if (roomTab === 'public' && r.isPrivate) return false;
+      if (roomTab === 'private' && !r.isPrivate) return false;
+      if (q && !r.name.toLowerCase().includes(q) && !(r.code && r.code.toLowerCase().includes(q))) {
+        return false;
+      }
+      return true;
+    });
+  }, [liveRooms, roomTab, roomSearch]);
+
+  const totalRoomPages = Math.max(1, Math.ceil(filteredRooms.length / ROOMS_PER_PAGE));
+  const safeRoomPage = Math.min(roomPage, totalRoomPages);
+  const pagedRooms = useMemo(() => {
+    const start = (safeRoomPage - 1) * ROOMS_PER_PAGE;
+    return filteredRooms.slice(start, start + ROOMS_PER_PAGE);
+  }, [filteredRooms, safeRoomPage]);
+
   const sortedPlayers = useMemo(() => {
     return [...players].sort((a, b) => b.score - a.score);
   }, [players]);
@@ -1582,45 +1628,83 @@ export default function App() {
           {/* LIVE ROOMS BROWSER (PUBLIC UNLOCKED & PRIVATE LOCKED) */}
           <section className="db-card db-rooms-card">
             <div className="db-rooms-header">
-              <h3 className="db-rooms-title">Live Rooms</h3>
+              <h3 className="db-rooms-title">Live Rooms ({filteredRooms.length})</h3>
               <div className="db-rooms-tabs">
-                <button type="button" className={roomTab === 'all' ? 'active' : ''} onClick={() => setRoomTab('all')}>All</button>
-                <button type="button" className={roomTab === 'public' ? 'active' : ''} onClick={() => setRoomTab('public')}>Public 🔓</button>
-                <button type="button" className={roomTab === 'private' ? 'active' : ''} onClick={() => setRoomTab('private')}>Private 🔒</button>
+                <button type="button" className={roomTab === 'all' ? 'active' : ''} onClick={() => { setRoomTab('all'); setRoomPage(1); }}>All</button>
+                <button type="button" className={roomTab === 'public' ? 'active' : ''} onClick={() => { setRoomTab('public'); setRoomPage(1); }}>Public 🔓</button>
+                <button type="button" className={roomTab === 'private' ? 'active' : ''} onClick={() => { setRoomTab('private'); setRoomPage(1); }}>Private 🔒</button>
               </div>
             </div>
 
+            <div className="db-rooms-search-wrap">
+              <Search size={15} className="db-rooms-search-icon" />
+              <input
+                type="text"
+                className="db-rooms-search-input"
+                placeholder="Search public or private room name..."
+                value={roomSearch}
+                onChange={(e) => {
+                  setRoomSearch(e.target.value);
+                  setRoomPage(1);
+                }}
+              />
+            </div>
+
             <div className="db-rooms-list">
-              {liveRooms
-                .filter((r) => roomTab === 'all' || (roomTab === 'public' ? !r.isPrivate : r.isPrivate))
-                .map((r) => (
-                  <div key={r.id} className="db-room-item">
-                    <div className="db-room-item-info">
-                      <span className={`db-lock-badge ${r.isPrivate ? 'locked' : 'unlocked'}`}>
-                        {r.isPrivate ? <Lock size={13} /> : <Unlock size={13} />}
-                      </span>
-                      <div>
-                        <div className="db-room-item-name">{r.name}</div>
-                        <div className="db-room-item-meta">
-                          {r.playerCount}/{r.maxPlayers} players • {GAME_MODES[r.modeId]?.name || 'Classic'} • Round {r.round}/{r.totalRounds}
-                        </div>
+              {pagedRooms.map((r) => (
+                <div key={r.id} className="db-room-item">
+                  <div className="db-room-item-info">
+                    <span className={`db-lock-badge ${r.isPrivate ? 'locked' : 'unlocked'}`}>
+                      {r.isPrivate ? <Lock size={13} /> : <Unlock size={13} />}
+                    </span>
+                    <div>
+                      <div className="db-room-item-name">{r.name}</div>
+                      <div className="db-room-item-meta">
+                        {r.playerCount}/{r.maxPlayers} players • {GAME_MODES[r.modeId]?.name || 'Classic'} • Round {r.round}/{r.totalRounds}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className={`db-btn-sm ${r.isPrivate ? 'db-btn-lock' : 'db-btn-unlock'}`}
-                      onClick={() => handleRoomCardClick(r)}
-                    >
-                      {r.isPrivate ? 'Enter Code' : 'Join'}
-                    </button>
                   </div>
-                ))}
-              {liveRooms.filter((r) => roomTab === 'all' || (roomTab === 'public' ? !r.isPrivate : r.isPrivate)).length === 0 && (
+                  <button
+                    type="button"
+                    className={`db-btn-sm ${r.isPrivate ? 'db-btn-lock' : 'db-btn-unlock'}`}
+                    onClick={() => handleRoomCardClick(r)}
+                  >
+                    {r.isPrivate ? 'Enter Code' : 'Join'}
+                  </button>
+                </div>
+              ))}
+              {pagedRooms.length === 0 && (
                 <div className="db-rooms-empty">
-                  No active rooms yet — click <strong>Play!</strong> or <strong>Host Public/Private Room</strong> above!
+                  {roomSearch
+                    ? `No rooms matching "${roomSearch}".`
+                    : <>No active rooms yet — click <strong>Play!</strong> or <strong>Host Public/Private Room</strong> above!</>}
                 </div>
               )}
             </div>
+
+            {totalRoomPages > 1 && (
+              <div className="db-rooms-pagination">
+                <button
+                  type="button"
+                  className="db-btn-sm"
+                  disabled={safeRoomPage <= 1}
+                  onClick={() => setRoomPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft size={14} /> Previous
+                </button>
+                <span className="db-page-indicator">
+                  Page {safeRoomPage} of {totalRoomPages}
+                </span>
+                <button
+                  type="button"
+                  className="db-btn-sm"
+                  disabled={safeRoomPage >= totalRoomPages}
+                  onClick={() => setRoomPage((p) => Math.min(totalRoomPages, p + 1))}
+                >
+                  Next <ChevronRight size={14} />
+                </button>
+              </div>
+            )}
           </section>
         </main>
       )}
@@ -1680,6 +1764,28 @@ export default function App() {
             </div>
 
             <div className="db-lobby-grid">
+              <label className="db-field">
+                <span>Room Name (Custom / Pre-made)</span>
+                <div className="db-room-name-wrap">
+                  <input
+                    type="text"
+                    className="db-input"
+                    maxLength={28}
+                    placeholder="Enter room name..."
+                    value={customRoomName}
+                    onChange={(e) => setCustomRoomName(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="db-premade-dice"
+                    onClick={() => setCustomRoomName(pickPremadeRoomName())}
+                    title="Pick a pre-made room name"
+                  >
+                    <Dices size={16} />
+                  </button>
+                </div>
+              </label>
+
               <label className="db-field">
                 <span>Max Players (2 - 30)</span>
                 <select

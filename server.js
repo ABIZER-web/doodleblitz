@@ -661,6 +661,9 @@ wss.on('connection', (ws) => {
     if (!room) return;
 
     if (data.type === 'start_private' && ws.playerId === room.ownerId) {
+      if (data.roomName) {
+        room.roomName = String(data.roomName).trim().slice(0, 28);
+      }
       if (data.config) {
         room.config = { ...room.config, ...data.config };
       }

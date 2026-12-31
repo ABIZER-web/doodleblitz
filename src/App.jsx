@@ -1563,15 +1563,17 @@ export default function App() {
           <div className="db-reveal-label">The word was</div>
           <div className="db-reveal-word">{currentWord}</div>
           <div className="db-turn-scores">
-            {players.map((p) => {
-              const pts = turnPoints[p.id] || 0;
-              return (
-                <div key={p.id} className="db-turn-score-row">
-                  <span>{p.name}</span>
-                  <span className={pts > 0 ? 'db-pts-pos' : 'db-pts-zero'}>+{pts}</span>
-                </div>
-              );
-            })}
+            {[...players]
+              .sort((a, b) => (turnPoints[b.id] || 0) - (turnPoints[a.id] || 0))
+              .map((p) => {
+                const pts = turnPoints[p.id] || 0;
+                return (
+                  <div key={p.id} className="db-turn-score-row">
+                    <span>{p.name}</span>
+                    <span className={pts > 0 ? 'db-pts-pos' : 'db-pts-zero'}>+{pts}</span>
+                  </div>
+                );
+              })}
           </div>
         </div>
       );

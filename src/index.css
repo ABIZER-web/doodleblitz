@@ -2405,9 +2405,49 @@ body,
 }
 
 @media (max-width: 480px) {
+  .db-game {
+    padding: calc(4px + env(safe-area-inset-top, 0px)) 6px calc(6px + env(safe-area-inset-bottom, 0px)) 6px;
+    gap: 6px;
+  }
+  .db-bottom-panels {
+    grid-template-columns: 0.95fr 1.25fr;
+    gap: 6px;
+  }
+  .db-player-row {
+    padding: 5px 5px;
+    gap: 4px;
+  }
+  .db-player-rank {
+    min-width: 16px;
+    font-size: 0.72rem;
+  }
+  .db-player-name {
+    font-size: 0.76rem;
+  }
+  .db-player-pts {
+    font-size: 0.68rem;
+  }
   .db-kick-btn {
-    padding: 2px 5px;
-    font-size: 0.65rem;
+    padding: 3px 4px;
+    font-size: 0;
+    gap: 0;
+  }
+  .db-toolbar {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px;
+    padding: 6px;
+  }
+  .db-overlay-card {
+    padding: 10px 12px;
+  }
+  .db-word-choices {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .db-word-choice-btn {
+    padding: 7px 12px;
+    font-size: 0.86rem;
   }
 }
 

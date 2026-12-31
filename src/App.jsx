@@ -2929,15 +2929,11 @@ export default function App() {
             )}
 
             <div className="db-lobby-footer">
-              <button type="button" className="db-btn db-btn-blue" onClick={copyRoomInviteLink}>
-                {copiedInvite ? <Check size={17} /> : <Copy size={17} />}
-                {copiedInvite ? 'Copied Link!' : 'Copy Share Link'}
-              </button>
               <button
                 type="button"
                 className="db-btn db-btn-green db-btn-lg"
                 disabled={players.length < 2}
-                style={players.length < 2 ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+                style={players.length < 2 ? { opacity: 0.55, cursor: 'not-allowed', width: '100%' } : { width: '100%' }}
                 onClick={handleStartFromLobby}
                 title={players.length < 2 ? 'Waiting for at least 2 players to join' : 'Start Game'}
               >

@@ -432,7 +432,7 @@ body,
   width: 100%;
   max-width: 1040px;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
   margin-top: 4px;
 }
@@ -694,7 +694,7 @@ body,
 
 @media (min-width: 700px) {
   .db-lobby-grid {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px;
   }
 }
@@ -1817,7 +1817,7 @@ body,
 .db-sliding-nav {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   background: rgba(9, 21, 54, 0.85);
   border: 1px solid rgba(147, 197, 253, 0.22);
   border-radius: 12px;
@@ -2255,7 +2255,7 @@ body,
 
 .db-queue-stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 14px;
 }
@@ -2546,6 +2546,15 @@ body,
     scroll-snap-align: center;
     padding: 8px 14px;
     font-size: 0.92rem;
+  }
+  .db-sliding-nav button {
+    font-size: 0.74rem;
+    padding: 7px 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .db-lobby-grid {
+    grid-template-columns: 1fr;
   }
   .db-chat-panel {
     min-width: 0;
@@ -2900,7 +2909,7 @@ body,
 
 .db-hotkeys-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   font-size: 0.78rem;
   font-weight: 700;

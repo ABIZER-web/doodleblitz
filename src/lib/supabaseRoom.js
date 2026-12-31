@@ -45,7 +45,12 @@ async function ensureTablesChecked() {
       .select('code', { count: 'exact', head: true })
       .then(({ error }) => {
         if (error) {
-          handleTableError(error);
+          tablesAvailable = false;
+          try {
+            localStorage.setItem('doodleblitz_sb_tables_missing_ts', String(Date.now()));
+          } catch {
+            // ignore
+          }
           return false;
         }
         tablesAvailable = true;

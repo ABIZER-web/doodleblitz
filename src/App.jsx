@@ -30,6 +30,7 @@ import { AnimatedTimer } from './components/AnimatedTimer';
 import { WordHintBar } from './components/WordHintBar';
 import { DrawingPad } from './components/DrawingPad';
 import { BackWarningModal, SettingsModal } from './components/Modals';
+import { LoadingScreen } from './components/LoadingScreen';
 import {
   AVATAR_COLORS,
   AVATAR_EYES,
@@ -159,8 +160,16 @@ export default function App() {
   const [networkState, setNetworkState] = useState(navigator.onLine ? 'online' : 'offline'); // 'online' | 'reconnecting' | 'offline'
   const [reconnectCountdown, setReconnectCountdown] = useState(0);
   const [savedSession, setSavedSession] = useState(() => loadSavedSession());
-  const [loadingText, setLoadingText] = useState('');
+  const [loadingText, setLoadingText] = useState('LOADING DOODLES...');
   const [lobbyError, setLobbyError] = useState('');
+
+  // Brief initial PWA/web splash animation (0% -> 100%)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setLoadingText((curr) => (curr === 'LOADING DOODLES...' ? '' : curr));
+    }, 1350);
+    return () => clearTimeout(t);
+  }, []);
   const reconnectAttemptRef = useRef(0);
   const intentionalLeaveRef = useRef(false);
 
@@ -1414,19 +1423,8 @@ export default function App() {
         ))}
       </div>
 
-      {/* ANIMATED ROOM LOADING OVERLAY */}
-      {loadingText && (
-        <div className="db-loading-backdrop" role="status" aria-live="polite">
-          <div className="db-loading-card">
-            <Logo size="lg" />
-            <div className="db-loading-dots">
-              <span /><span /><span />
-            </div>
-            <p className="db-loading-text">{loadingText}</p>
-            <span className="db-loading-sub">Think Quick. Draw Quicker.</span>
-          </div>
-        </div>
-      )}
+      {/* ANIMATED 4-PHASE ROOM LOADING OVERLAY */}
+      {loadingText && <LoadingScreen text={loadingText} />}
 
       {/* NETWORK / RECONNECTING BANNER */}
       {screen !== 'home' && !isOnline && (networkState === 'offline' || networkState === 'reconnecting') && (

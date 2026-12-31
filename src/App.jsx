@@ -41,7 +41,6 @@ import {
   AVATAR_EYES,
   AVATAR_HATS,
   AVATAR_MOUTHS,
-  BOT_PROFILES,
   GAME_MODES,
 } from './data/gameModes';
 import {
@@ -89,7 +88,10 @@ function saveSession(data) {
 }
 
 const HERO_PRESETS = [
-  ...BOT_PROFILES,
+  { id: 'hero-1', name: 'Fox', color: '#fb923c', eyes: 'wink', mouth: 'grin', hat: 'cap' },
+  { id: 'hero-2', name: 'Cat', color: '#c084fc', eyes: 'star', mouth: 'cat', hat: 'bow' },
+  { id: 'hero-3', name: 'Wizard', color: '#38bdf8', eyes: 'cool', mouth: 'mustache', hat: 'halo' },
+  { id: 'hero-4', name: 'Panda', color: '#4ade80', eyes: 'happy', mouth: 'tongue', hat: 'beanie' },
   { id: 'hero-5', name: 'Volt', color: '#3b82f6', eyes: 'angry', mouth: 'smirk', hat: 'crown' },
   { id: 'hero-6', name: 'Blaze', color: '#ef4444', eyes: 'wide', mouth: 'cat', hat: 'beanie' },
   { id: 'hero-7', name: 'Sunny', color: '#facc15', eyes: 'dizzy', mouth: 'oh', hat: 'crown' },
@@ -109,13 +111,6 @@ const PREMADE_ROOM_NAMES = [
 
 const ROOMS_PER_PAGE = 10;
 const LB_KEY = 'doodleblitz_leaderboard';
-
-const SEED_LEADERBOARD = [
-  { id: 'seed-1', name: 'PixelFox', avatar: { color: '#fb923c', eyes: 'wink', mouth: 'grin', hat: 'cap' }, highScore: 1480, roundsPlayed: 18, playedAt: Date.now() - 3600000 },
-  { id: 'seed-2', name: 'SketchCat', avatar: { color: '#c084fc', eyes: 'star', mouth: 'cat', hat: 'bow' }, highScore: 1320, roundsPlayed: 14, playedAt: Date.now() - 7200000 },
-  { id: 'seed-3', name: 'InkWizard', avatar: { color: '#38bdf8', eyes: 'cool', mouth: 'mustache', hat: 'halo' }, highScore: 1190, roundsPlayed: 12, playedAt: Date.now() - 86400000 * 2 },
-  { id: 'seed-4', name: 'NeonPanda', avatar: { color: '#4ade80', eyes: 'happy', mouth: 'tongue', hat: 'beanie' }, highScore: 980, roundsPlayed: 9, playedAt: Date.now() - 86400000 * 10 },
-];
 
 function saveLocalLeaderboard(entry) {
   try {
@@ -142,7 +137,7 @@ function getLocalLeaderboard(period) {
   } catch {
     stored = [];
   }
-  const combined = [...stored, ...SEED_LEADERBOARD].filter((e) => (e.playedAt || 0) >= cutoff);
+  const combined = stored.filter((e) => (e.playedAt || 0) >= cutoff);
   const byPlayer = new Map();
   for (const e of combined) {
     const key = e.name.toLowerCase();
@@ -905,17 +900,10 @@ export default function App() {
     }));
   };
 
-  // Offline / Local AI-Bot fallback match starter
+  // Real-player-only solo/waiting fallback (no fake bots)
   const startLocalBotMatch = useCallback(() => {
     setIsOnline(false);
     const cleanName = playerName.trim() || 'Player';
-    const bots = BOT_PROFILES.slice(0, config.botCount).map((b) => ({
-      ...b,
-      score: 0,
-      isBot: true,
-      isYou: false,
-      isOwner: false,
-    }));
     const you = {
       id: 'you',
       name: cleanName,
@@ -930,14 +918,13 @@ export default function App() {
     setMyOnlineId('you');
     setOnlineOwnerId('you');
     usedWordsRef.current = new Set();
-    setPlayers([you, ...bots]);
+    setPlayers([you]);
     setRound(1);
     setDrawerIndex(0);
     setMyKickVotes(new Set());
     setLocalKickCounts({});
     setMessages([
-      { id: 'sys-1', text: `${cleanName} is the room owner! (Room ${code})`, type: 'owner' },
-      { id: 'sys-2', text: `Mode: ${GAME_MODES[config.modeId].name}`, type: 'info' },
+      { id: 'sys-1', text: `${cleanName} opened Room ${code}. Waiting for real players to join...`, type: 'owner' },
     ]);
     setCurrentWord('');
     setRevealedIndices(new Set());
@@ -945,9 +932,9 @@ export default function App() {
     setGuessedIds(new Set());
     setTurnPoints({});
     setRatingGiven(null);
-    setPhase('round_intro');
+    setPhase('waiting');
     navigateTo('game');
-  }, [playerName, avatar, config, customRoomCode, navigateTo]);
+  }, [playerName, avatar, customRoomCode, navigateTo]);
 
   // Public Online Play (Supabase -> WebSocket -> Local Bot fallback)
   const handlePlayPublic = async () => {
@@ -1095,11 +1082,9 @@ export default function App() {
   };
 
   const handleStartFromLobby = async () => {
-    const humanCount = Math.max(1, players.length);
-    const totalAvailable = humanCount + (players.length <= 1 ? Number(config.botCount || 0) : 0);
-    if (totalAvailable < 2) {
-      setLobbyError('You need at least 2 players to start the game!');
-      pushPopup('Need at least 2 players to start!');
+    if (players.length < 2) {
+      setLobbyError('You need at least 2 real players to start the game!');
+      pushPopup('Need at least 2 real players to start!');
       return;
     }
     setLobbyError('');
@@ -1131,7 +1116,6 @@ export default function App() {
       wsRef.current.send(JSON.stringify({
         type: 'start_private',
         roomName: customRoomName,
-        botCount: players.length <= 1 ? config.botCount : 0,
         config: {
           ...config,
           customWords: config.customWordsText.split(',').map((w) => w.trim()).filter(Boolean),
@@ -1529,6 +1513,21 @@ export default function App() {
   }, [sortedPlayers]);
 
   const renderOverlay = () => {
+    if (phase === 'waiting') {
+      return (
+        <div className="db-overlay-card db-anim-pop">
+          <span className="db-turn-badge">⏳ Waiting for Real Players ({players.length}/{config.maxPlayers})</span>
+          <h3 className="db-overlay-title">Share Room Code: {roomCode}</h3>
+          <p className="db-modal-desc" style={{ color: '#cbd5e1', marginBottom: 4 }}>
+            Match starts automatically as soon as at least 2 real players join!
+          </p>
+          <button type="button" className="db-btn db-btn-blue" onClick={copyRoomInviteLink}>
+            {copiedInvite ? <Check size={16} /> : <Copy size={16} />}
+            {copiedInvite ? 'Copied Invite Link!' : 'Copy Invite Link'}
+          </button>
+        </div>
+      );
+    }
     if (phase === 'round_intro') {
       return (
         <div className="db-overlay-card db-anim-pop">
@@ -2095,20 +2094,6 @@ export default function App() {
                     if (!isOnline) setRoomCode(v || makeRandomCode());
                   }}
                 />
-              </label>
-
-              <label className="db-field">
-                <span>Fill Empty Slots w/ Bots</span>
-                <select
-                  value={config.botCount}
-                  onChange={(e) => setConfig((c) => ({ ...c, botCount: Number(e.target.value) }))}
-                >
-                  <option value={0}>0 Bots (Friends Only)</option>
-                  <option value={1}>+1 Bot</option>
-                  <option value={2}>+2 Bots</option>
-                  <option value={3}>+3 Bots</option>
-                  <option value={4}>+4 Bots</option>
-                </select>
               </label>
 
               <label className="db-field">

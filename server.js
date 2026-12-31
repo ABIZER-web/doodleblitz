@@ -4,7 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocketServer } from 'ws';
 import { pickRandomWords, levenshtein } from './src/data/words.js';
-import { GAME_MODES, BOT_PROFILES } from './src/data/gameModes.js';
+import { GAME_MODES } from './src/data/gameModes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3001;
@@ -201,30 +201,22 @@ function beginTurnSelection(room) {
   room.wordChoices = choices;
   syncRoomState(room);
 
-  const drawer = room.players[room.drawerIndex];
-  if (drawer?.isBot) {
-    room.phaseTimer = setTimeout(() => {
-      const pick = choices[Math.floor(Math.random() * choices.length)];
-      startDrawingTurn(room, pick);
-    }, 1200);
-  } else {
-    // Strictly 15 seconds to choose a word; auto-pick randomly if not chosen
-    let chooseSec = 15;
-    broadcast(room, { type: 'choose_timer', chooseTimeLeft: chooseSec });
-    room.tickTimer = setInterval(() => {
-      if (room.phase !== 'choosing') {
-        clearInterval(room.tickTimer);
-        return;
-      }
-      chooseSec -= 1;
-      broadcast(room, { type: 'choose_timer', chooseTimeLeft: Math.max(0, chooseSec) });
-      if (chooseSec <= 0) {
-        clearInterval(room.tickTimer);
-        const randomPick = choices[Math.floor(Math.random() * choices.length)];
-        startDrawingTurn(room, randomPick);
-      }
-    }, 1000);
-  }
+  // Strictly 15 seconds to choose a word; auto-pick randomly if not chosen
+  let chooseSec = 15;
+  broadcast(room, { type: 'choose_timer', chooseTimeLeft: chooseSec });
+  room.tickTimer = setInterval(() => {
+    if (room.phase !== 'choosing') {
+      clearInterval(room.tickTimer);
+      return;
+    }
+    chooseSec -= 1;
+    broadcast(room, { type: 'choose_timer', chooseTimeLeft: Math.max(0, chooseSec) });
+    if (chooseSec <= 0) {
+      clearInterval(room.tickTimer);
+      const randomPick = choices[Math.floor(Math.random() * choices.length)];
+      startDrawingTurn(room, randomPick);
+    }
+  }, 1000);
 }
 
 function startDrawingTurn(room, word) {
@@ -497,23 +489,23 @@ wss.on('connection', (ws) => {
         targetRoom = createRoom({
           isPrivate: false,
           roomName: data.roomName,
-          config: data.config || { modeId: 'classic', category: profile.category || 'All Categories', maxPlayers: 10 },
+          config: data.config || { modeId: 'classic', category: profile.category || 'All Categories', maxPlayers: 30 },
           ownerPlayer: player,
         });
+        targetRoom.phase = 'waiting';
         ws.roomCode = targetRoom.code;
-        addChat(targetRoom, `${player.name} joined Public Room #${targetRoom.code}!`, 'owner');
-        // Add 1 friendly bot if alone so public play starts immediately; bots yield if more humans join
-        if (data.allowBots !== false) {
-          const b = BOT_PROFILES[0];
-          targetRoom.players.push({ ...b, id: `bot-${Date.now()}`, score: 0, isBot: true });
-        }
-        startRoundIntro(targetRoom);
+        addChat(targetRoom, `${player.name} opened Public Room #${targetRoom.code}. Waiting for real players...`, 'owner');
+        syncRoomState(targetRoom);
       } else {
         targetRoom.players.push(player);
         ws.roomCode = targetRoom.code;
         addChat(targetRoom, `${player.name} joined the game!`, 'owner');
-        syncRoomState(targetRoom);
-        sendTo(player, { type: 'canvas_replay', ops: targetRoom.canvasOps });
+        if (targetRoom.phase === 'waiting' && targetRoom.players.length >= 2) {
+          startRoundIntro(targetRoom);
+        } else {
+          syncRoomState(targetRoom);
+          sendTo(player, { type: 'canvas_replay', ops: targetRoom.canvasOps });
+        }
       }
       broadcastRoomsList();
       return;
@@ -671,18 +663,15 @@ wss.on('connection', (ws) => {
     if (!room) return;
 
     if (data.type === 'start_private' && ws.playerId === room.ownerId) {
+      if (room.players.length < 2) {
+        ws.send(JSON.stringify({ type: 'error', message: 'You need at least 2 real players to start the game!' }));
+        return;
+      }
       if (data.roomName) {
         room.roomName = String(data.roomName).trim().slice(0, 28);
       }
       if (data.config) {
         room.config = { ...room.config, ...data.config };
-      }
-      // Optionally add bots if requested and solo
-      const botCount = Number(data.botCount || 0);
-      if (botCount > 0 && room.players.filter((p) => p.isBot).length === 0) {
-        BOT_PROFILES.slice(0, botCount).forEach((b, i) => {
-          room.players.push({ ...b, id: `bot-${Date.now()}-${i}`, score: 0, isBot: true });
-        });
       }
       room.round = 1;
       room.drawerIndex = 0;

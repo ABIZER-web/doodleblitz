@@ -893,6 +893,10 @@ body,
   font-weight: 700;
 }
 
+.db-waiting-avatar {
+  animation: dbBounce 1.1s ease-in-out infinite;
+}
+
 .db-overlay-title {
   margin: 0;
   font-family: 'Fredoka', sans-serif;

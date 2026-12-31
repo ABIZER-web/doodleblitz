@@ -1558,7 +1558,11 @@ export default function App() {
       }
       return (
         <div className="db-overlay-card db-anim-pop">
-          {currentDrawer && <Avatar {...currentDrawer} size={64} />}
+          {currentDrawer && (
+            <div className="db-waiting-avatar">
+              <Avatar {...currentDrawer} size={70} />
+            </div>
+          )}
           <h3 className="db-overlay-title">{currentDrawer?.name || 'Someone'} is choosing a word!</h3>
           <span className="db-choose-timer-text">{chooseTimeLeft}s</span>
         </div>
@@ -2285,6 +2289,7 @@ export default function App() {
                       <div className="db-player-info">
                         <div className="db-player-name">
                           {p.name} {p.isYou && <span className="db-you-tag">(You • Tap to Copy)</span>}
+                          {isDrawing && phase === 'choosing' && <span className="db-you-tag"> (Choosing)</span>}
                           {p.disconnected && <span className="db-dc-tag"> (Reconnecting...)</span>}
                         </div>
                         <div className="db-player-pts">{p.score} points</div>

@@ -1,21 +1,15 @@
 {
   "name": "DoodleBlitz — Draw & Guess",
   "short_name": "DoodleBlitz",
-  "description": "Fast-paced Draw & Guess party game with 3,000+ words, animated timer, and smooth drawing pad.",
+  "description": "Draw Fast. Guess Faster. Fast-paced Draw & Guess party game with 3,093+ words, animated timer, and smooth drawing pad.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0f2557",
-  "theme_color": "#0f2557",
+  "background_color": "#0b1b45",
+  "theme_color": "#0b1b45",
   "categories": ["games", "entertainment"],
   "icons": [
-    {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    },
     {
       "src": "/icon-192.png",
       "sizes": "192x192",

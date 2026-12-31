@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <linearGradient id="pencil" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#f97316"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="140" cy="140" r="46" fill="#38bdf8" opacity="0.22"/>
+  <circle cx="385" cy="365" r="64" fill="#a855f7" opacity="0.22"/>
+  <!-- Blitz Bolt -->
+  <path d="M278 72 L154 274 L248 274 L216 440 L368 220 L268 220 Z" fill="#fde047" stroke="#ffffff" stroke-width="14" stroke-linejoin="round"/>
+  <!-- Pencil overlay -->
+  <g transform="translate(275,260) rotate(-35)">
+    <rect x="-26" y="-85" width="52" height="145" rx="10" fill="url(#pencil)" stroke="#1e293b" stroke-width="10"/>
+    <rect x="-26" y="-85" width="52" height="28" rx="8" fill="#f43f5e" stroke="#1e293b" stroke-width="10"/>
+    <polygon points="-26,60 26,60 0,108" fill="#fde68a" stroke="#1e293b" stroke-width="10" stroke-linejoin="round"/>
+    <polygon points="-9,90 9,90 0,108" fill="#1e293b"/>
+  </g>
+</svg>

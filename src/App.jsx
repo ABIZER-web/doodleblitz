@@ -1,0 +1,1702 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import confetti from 'canvas-confetti';
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Check,
+  Dices,
+  Download,
+  Play,
+  Settings,
+  Users,
+  Send,
+  Trophy,
+  RotateCcw,
+  Maximize2,
+  Minimize2,
+  Flag,
+  LogIn,
+  Lock,
+  Unlock,
+  RefreshCw,
+  WifiOff,
+  Wifi,
+} from 'lucide-react';
+import { Logo } from './components/Logo';
+import { Avatar } from './components/Avatar';
+import { AnimatedTimer } from './components/AnimatedTimer';
+import { WordHintBar } from './components/WordHintBar';
+import { DrawingPad } from './components/DrawingPad';
+import { BackWarningModal, SettingsModal } from './components/Modals';
+import {
+  AVATAR_COLORS,
+  AVATAR_EYES,
+  AVATAR_HATS,
+  AVATAR_MOUTHS,
+  BOT_PROFILES,
+  GAME_MODES,
+} from './data/gameModes';
+import {
+  ALL_WORDS,
+  CATEGORY_NAMES,
+  levenshtein,
+  pickRandomWords,
+} from './data/words';
+import { getBotDrawingSteps } from './utils/botDrawings';
+import { sound } from './utils/sound';
+
+const BOT_RANDOM_GUESSES = [
+  'apple', 'house', 'dog', 'cat', 'car', 'tree', 'sun', 'star', 'book', 'phone',
+  'pizza', 'cake', 'bird', 'fish', 'hat', 'shoe', 'ball', 'clock', 'flower', 'moon',
+  'guitar', 'rocket', 'heart', 'boat', 'cheese', 'cloud', 'smile', 'robot', 'crown',
+];
+
+const SESSION_KEY = 'doodleblitz_session';
+
+function loadSavedSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveSession(data) {
+  try {
+    if (data) localStorage.setItem(SESSION_KEY, JSON.stringify(data));
+    else localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function makeRandomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}
+
+export default function App() {
+  // Navigation & PWA
+  const [screen, setScreen] = useState('home'); // 'home' | 'lobby' | 'game'
+  const [showBackWarning, setShowBackWarning] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [scorePopups, setScorePopups] = useState([]);
+
+  // Audio & Preferences
+  const [volume, setVolume] = useState(0.7);
+  const [muted, setMuted] = useState(false);
+  const [showHintLetters, setShowHintLetters] = useState(true);
+
+  // Player Profile
+  const [playerName, setPlayerName] = useState('Player');
+  const [avatar, setAvatar] = useState({
+    color: AVATAR_COLORS[0],
+    eyes: 'happy',
+    mouth: 'smile',
+    hat: 'none',
+  });
+
+  // Room Config & Codes
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [roomCode, setRoomCode] = useState(() => makeRandomCode());
+  const [customRoomCode, setCustomRoomCode] = useState(() => makeRandomCode());
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [isOnline, setIsOnline] = useState(false);
+  const [myOnlineId, setMyOnlineId] = useState('you');
+  const [onlineOwnerId, setOnlineOwnerId] = useState('you');
+  const [onlineDrawerId, setOnlineDrawerId] = useState(null);
+  const [roomError, setRoomError] = useState('');
+
+  const [config, setConfig] = useState({
+    botCount: 3,
+    maxPlayers: 10,
+    modeId: 'classic',
+    drawTime: 80,
+    rounds: 3,
+    wordCount: 3,
+    maxHints: 2,
+    category: 'All Categories',
+    customWordsText: '',
+    customOnly: false,
+  });
+
+  // Active Game State
+  const [players, setPlayers] = useState([]);
+  const [round, setRound] = useState(1);
+  const [drawerIndex, setDrawerIndex] = useState(0);
+  const [phase, setPhase] = useState('round_intro'); // 'lobby' | 'round_intro' | 'choosing' | 'drawing' | 'turn_end' | 'game_over'
+  const [wordChoices, setWordChoices] = useState([]);
+  const [currentWord, setCurrentWord] = useState('');
+  const [timeLeft, setTimeLeft] = useState(80);
+  const [revealedIndices, setRevealedIndices] = useState(() => new Set());
+  const [hintsUsed, setHintsUsed] = useState(0);
+  const [guessedIds, setGuessedIds] = useState(() => new Set());
+  const [turnPoints, setTurnPoints] = useState({});
+  const [messages, setMessages] = useState([]);
+  const [guessInput, setGuessInput] = useState('');
+  const [ratingGiven, setRatingGiven] = useState(null);
+  const [myKickVotes, setMyKickVotes] = useState(() => new Set());
+  const [localKickCounts, setLocalKickCounts] = useState({});
+  const [liveRooms, setLiveRooms] = useState([]);
+  const [roomTab, setRoomTab] = useState('all'); // 'all' | 'public' | 'private'
+  const [lockedPromptRoom, setLockedPromptRoom] = useState(null);
+  const [lockedCodeInput, setLockedCodeInput] = useState('');
+  const [lobbyIsPrivate, setLobbyIsPrivate] = useState(true);
+  const [networkState, setNetworkState] = useState(navigator.onLine ? 'online' : 'offline'); // 'online' | 'reconnecting' | 'offline'
+  const [reconnectCountdown, setReconnectCountdown] = useState(0);
+  const [savedSession, setSavedSession] = useState(() => loadSavedSession());
+  const reconnectAttemptRef = useRef(0);
+  const intentionalLeaveRef = useRef(false);
+
+  const canvasRef = useRef(null);
+  const wsRef = useRef(null);
+  const usedWordsRef = useRef(new Set());
+  const chatEndRef = useRef(null);
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
+
+  const pushPopup = useCallback((text) => {
+    const popId = `${Date.now()}-${Math.random()}`;
+    setScorePopups((prev) => [...prev, { id: popId, text }]);
+    setTimeout(() => {
+      setScorePopups((prev) => prev.filter((item) => item.id !== popId));
+    }, 1500);
+  }, []);
+
+  // PWA install prompt & Fullscreen listener
+  useEffect(() => {
+    const handler = (e) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement || document.webkitFullscreenElement));
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handler);
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    const doc = document;
+    const el = doc.documentElement;
+    if (!doc.fullscreenElement && !doc.webkitFullscreenElement) {
+      if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    } else {
+      if (doc.exitFullscreen) doc.exitFullscreen().catch(() => {});
+      else if (doc.webkitExitFullscreen) doc.webkitExitFullscreen();
+    }
+  }, []);
+
+  // Sound sync
+  useEffect(() => {
+    sound.setVolume(volume);
+    sound.setMuted(muted);
+  }, [volume, muted]);
+
+  // Back-navigation guard
+  useEffect(() => {
+    const onPopState = () => {
+      if (screenRef.current !== 'home') {
+        window.history.pushState({ doodleblitz: screenRef.current }, '');
+        setShowBackWarning(true);
+      }
+    };
+    const onBeforeUnload = (e) => {
+      if (screenRef.current === 'game') {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, []);
+
+  const navigateTo = useCallback((nextScreen) => {
+    if (nextScreen !== 'home' && screenRef.current === 'home') {
+      window.history.pushState({ doodleblitz: nextScreen }, '');
+    }
+    setScreen(nextScreen);
+  }, []);
+
+  const closeWs = useCallback((sendLeave = false) => {
+    intentionalLeaveRef.current = true;
+    if (wsRef.current) {
+      if (sendLeave && wsRef.current.readyState === 1) {
+        wsRef.current.send(JSON.stringify({ type: 'leave_room' }));
+      }
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+    setIsOnline(false);
+  }, []);
+
+  const confirmLeaveToHome = () => {
+    closeWs(true);
+    setShowBackWarning(false);
+    setScreen('home');
+    window.history.replaceState({}, '', '/');
+  };
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  const addMessage = useCallback((text, type = 'chat', sender = null) => {
+    setMessages((prev) => [
+      ...prev.slice(-80),
+      { id: `${Date.now()}-${Math.random()}`, text, type, sender },
+    ]);
+  }, []);
+
+  const getProfilePayload = useCallback(() => ({
+    name: playerName.trim() || 'Player',
+    ...avatar,
+    category: config.category,
+  }), [playerName, avatar, config.category]);
+
+  // Connect to WebSocket server with fallback
+  const connectWsAndSend = useCallback((initialPayload, onFallback) => {
+    closeWs(false);
+    intentionalLeaveRef.current = false;
+    setRoomError('');
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${proto}//${window.location.host}/ws`;
+    let settled = false;
+
+    const ws = new WebSocket(wsUrl);
+    wsRef.current = ws;
+
+    const timeout = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        ws.close();
+        onFallback?.();
+      }
+    }, 2500);
+
+    ws.onopen = () => {
+      settled = true;
+      clearTimeout(timeout);
+      reconnectAttemptRef.current = 0;
+      setNetworkState('online');
+      setReconnectCountdown(0);
+      setIsOnline(true);
+      ws.send(JSON.stringify(initialPayload));
+    };
+
+    ws.onerror = () => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timeout);
+        onFallback?.();
+      }
+    };
+
+    ws.onmessage = (evt) => {
+      let data;
+      try {
+        data = JSON.parse(evt.data);
+      } catch {
+        return;
+      }
+
+      if (data.type === 'rooms_list') {
+        setLiveRooms(data.rooms || []);
+        return;
+      }
+
+      if (data.type === 'error') {
+        setRoomError(data.message);
+        pushPopup(data.message);
+        return;
+      }
+
+      if (data.type === 'kicked') {
+        saveSession(null);
+        setSavedSession(null);
+        closeWs(false);
+        setScreen('home');
+        window.history.replaceState({}, '', '/');
+        pushPopup(data.message || 'You were kicked from the room.');
+        return;
+      }
+
+      if (data.type === 'room_state') {
+        setRoomCode(data.code);
+        setMyOnlineId(data.yourId);
+        setOnlineOwnerId(data.ownerId);
+        setOnlineDrawerId(data.drawerId);
+        setPlayers(data.players.map((p) => ({ ...p, isYou: p.id === data.yourId })));
+        const me = data.players.find((p) => p.id === data.yourId);
+        const sess = { roomCode: data.code, playerId: data.yourId, score: me?.score || 0, name: me?.name || playerName };
+        saveSession(sess);
+        setSavedSession(sess);
+        if (window.location.pathname !== `/room/${data.code}`) {
+          window.history.replaceState({ doodleblitz: data.phase === 'lobby' ? 'lobby' : 'game' }, '', `/room/${data.code}`);
+        }
+        setRound(data.round);
+        setPhase(data.phase);
+        setTimeLeft(data.timeLeft);
+        setCurrentWord(data.word || '');
+        setWordChoices(data.wordChoices || []);
+        setRevealedIndices(new Set(data.revealedIndices || []));
+        setHintsUsed(data.hintsUsed || 0);
+        setGuessedIds(new Set(data.guessedIds || []));
+        setTurnPoints(data.turnPoints || {});
+        if (data.config) {
+          setConfig((prev) => ({ ...prev, ...data.config }));
+        }
+        if (data.phase === 'lobby') {
+          navigateTo('lobby');
+        } else {
+          navigateTo('game');
+        }
+        if (data.phase === 'game_over') {
+          sound.victory();
+          confetti({ particleCount: 110, spread: 75, origin: { y: 0.6 } });
+        }
+        return;
+      }
+
+      if (data.type === 'timer') {
+        setTimeLeft(data.timeLeft);
+        if (data.timeLeft > 0 && data.timeLeft <= 10) sound.tick(true);
+        return;
+      }
+
+      if (data.type === 'hint_reveal') {
+        setRevealedIndices(new Set(data.revealedIndices || []));
+        setHintsUsed(data.hintsUsed || 0);
+        sound.hint();
+        return;
+      }
+
+      if (data.type === 'chat') {
+        setMessages((prev) => [...prev.slice(-80), data.message]);
+        if (data.message.type === 'correct') sound.correct();
+        if (data.message.type === 'close') sound.close();
+        return;
+      }
+
+      if (data.type === 'score_popup') {
+        pushPopup(data.text);
+        return;
+      }
+
+      if (data.type === 'draw_stroke') {
+        canvasRef.current?.drawStroke(data.pts, data.color, data.size);
+        return;
+      }
+
+      if (data.type === 'fill_at') {
+        canvasRef.current?.fillAt(data.x, data.y, data.color);
+        return;
+      }
+
+      if (data.type === 'canvas_clear') {
+        canvasRef.current?.clear();
+        return;
+      }
+
+      if (data.type === 'canvas_replay' && Array.isArray(data.ops)) {
+        canvasRef.current?.clear();
+        data.ops.forEach((op) => {
+          if (op.type === 'draw_stroke') canvasRef.current?.drawStroke(op.pts, op.color, op.size);
+          else if (op.type === 'fill_at') canvasRef.current?.fillAt(op.x, op.y, op.color);
+        });
+      }
+    };
+
+    ws.onclose = () => {
+      setIsOnline(false);
+      if (!intentionalLeaveRef.current && screenRef.current !== 'home') {
+        setNetworkState(navigator.onLine ? 'reconnecting' : 'offline');
+      }
+    };
+  }, [closeWs, navigateTo, pushPopup, playerName]);
+
+  // Browser online/offline + heartbeat + auto-reconnect countdown
+  useEffect(() => {
+    const onOnline = () => {
+      setNetworkState((prev) => (prev === 'offline' ? 'reconnecting' : 'online'));
+    };
+    const onOffline = () => {
+      setNetworkState('offline');
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+
+    const heartbeat = setInterval(() => {
+      if (wsRef.current?.readyState === 1) {
+        wsRef.current.send(JSON.stringify({ type: 'ping', ts: Date.now() }));
+      }
+    }, 5000);
+
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      clearInterval(heartbeat);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (screen === 'home' || isOnline || intentionalLeaveRef.current) return;
+    if (networkState === 'offline') return;
+
+    const attempt = reconnectAttemptRef.current;
+    if (attempt >= 6) {
+      setNetworkState('offline');
+      return;
+    }
+
+    const delaySec = Math.min(8, 2 + attempt * 2);
+    setReconnectCountdown(delaySec);
+
+    const tick = setInterval(() => {
+      setReconnectCountdown((c) => {
+        if (c <= 1) {
+          clearInterval(tick);
+          reconnectAttemptRef.current += 1;
+          const sess = loadSavedSession();
+          if (sess?.roomCode) {
+            connectWsAndSend(
+              {
+                type: 'rejoin_room',
+                code: sess.roomCode,
+                prevPlayerId: sess.playerId,
+                profile: getProfilePayload(),
+              },
+              () => setNetworkState('reconnecting')
+            );
+          }
+          return 0;
+        }
+        return c - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(tick);
+  }, [screen, isOnline, networkState, connectWsAndSend, getProfilePayload]);
+
+  // Fetch live rooms list when on Home screen
+  useEffect(() => {
+    if (screen !== 'home') return;
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${proto}//${window.location.host}/ws`;
+    let ws;
+    try {
+      ws = new WebSocket(wsUrl);
+      ws.onmessage = (evt) => {
+        try {
+          const data = JSON.parse(evt.data);
+          if (data.type === 'rooms_list') setLiveRooms(data.rooms || []);
+        } catch {
+          // ignore
+        }
+      };
+    } catch {
+      // offline
+    }
+    return () => {
+      if (ws && ws.readyState <= 1) ws.close();
+    };
+  }, [screen]);
+
+  // Direct route /room/CODE or ?room=CODE auto-join on mount
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const pathMatch = window.location.pathname.match(/^\/room\/([A-Za-z0-9_-]+)/);
+    const urlRoom = pathMatch?.[1] || params.get('room');
+    if (urlRoom) {
+      const clean = urlRoom.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 12);
+      if (clean) {
+        setJoinCodeInput(clean);
+        const sess = loadSavedSession();
+        connectWsAndSend(
+          {
+            type: 'rejoin_room',
+            code: clean,
+            prevPlayerId: sess?.roomCode === clean ? sess.playerId : undefined,
+            profile: getProfilePayload(),
+          },
+          () => setRoomError('Server offline — use Play! for solo/bot mode.')
+        );
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const randomizeAvatar = () => {
+    setAvatar({
+      color: AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)],
+      eyes: AVATAR_EYES[Math.floor(Math.random() * AVATAR_EYES.length)].id,
+      mouth: AVATAR_MOUTHS[Math.floor(Math.random() * AVATAR_MOUTHS.length)].id,
+      hat: AVATAR_HATS[Math.floor(Math.random() * AVATAR_HATS.length)].id,
+    });
+  };
+
+  const cycleAvatarPart = (part, list, dir) => {
+    setAvatar((prev) => {
+      const ids = list.map((item) => (typeof item === 'string' ? item : item.id));
+      const idx = ids.indexOf(prev[part]);
+      const nextIdx = (idx + dir + ids.length) % ids.length;
+      return { ...prev, [part]: ids[nextIdx] };
+    });
+  };
+
+  const applyModePreset = (modeId) => {
+    const mode = GAME_MODES[modeId];
+    if (!mode) return;
+    setConfig((prev) => ({
+      ...prev,
+      modeId,
+      drawTime: mode.defaultDrawTime,
+      maxHints: mode.defaultHints,
+    }));
+  };
+
+  // Offline / Local AI-Bot fallback match starter
+  const startLocalBotMatch = useCallback(() => {
+    setIsOnline(false);
+    const cleanName = playerName.trim() || 'Player';
+    const bots = BOT_PROFILES.slice(0, config.botCount).map((b) => ({
+      ...b,
+      score: 0,
+      isBot: true,
+      isYou: false,
+      isOwner: false,
+    }));
+    const you = {
+      id: 'you',
+      name: cleanName,
+      ...avatar,
+      score: 0,
+      isBot: false,
+      isYou: true,
+      isOwner: true,
+    };
+    const code = (customRoomCode || makeRandomCode()).toUpperCase();
+    setRoomCode(code);
+    setMyOnlineId('you');
+    setOnlineOwnerId('you');
+    usedWordsRef.current = new Set();
+    setPlayers([you, ...bots]);
+    setRound(1);
+    setDrawerIndex(0);
+    setMyKickVotes(new Set());
+    setLocalKickCounts({});
+    setMessages([
+      { id: 'sys-1', text: `${cleanName} is the room owner! (Room ${code})`, type: 'owner' },
+      { id: 'sys-2', text: `Mode: ${GAME_MODES[config.modeId].name} • ${ALL_WORDS.length.toLocaleString()}+ words ready!`, type: 'info' },
+    ]);
+    setCurrentWord('');
+    setRevealedIndices(new Set());
+    setHintsUsed(0);
+    setGuessedIds(new Set());
+    setTurnPoints({});
+    setRatingGiven(null);
+    setPhase('round_intro');
+    navigateTo('game');
+  }, [playerName, avatar, config, customRoomCode, navigateTo]);
+
+  // Public Online Play (auto-matches online players, falls back to local bots if server unreachable)
+  const handlePlayPublic = () => {
+    connectWsAndSend(
+      {
+        type: 'join_public',
+        profile: getProfilePayload(),
+        config: { modeId: config.modeId, category: config.category },
+      },
+      startLocalBotMatch
+    );
+  };
+
+  // Create Public or Private Room
+  const handleOpenPrivateLobby = (isPriv = true) => {
+    setLobbyIsPrivate(isPriv);
+    const code = makeRandomCode();
+    setCustomRoomCode(code);
+    setRoomCode(code);
+    connectWsAndSend(
+      {
+        type: 'create_room',
+        isPrivate: isPriv,
+        customCode: code,
+        profile: getProfilePayload(),
+        config: {
+          ...config,
+          customWords: config.customWordsText.split(',').map((w) => w.trim()).filter(Boolean),
+        },
+      },
+      () => navigateTo('lobby')
+    );
+  };
+
+  // Join by Room Code (or from Rooms tab)
+  const handleJoinByCode = (e, overrideCode = null, targetRoomId = null) => {
+    e?.preventDefault();
+    const code = (overrideCode ?? joinCodeInput).trim().toUpperCase();
+    if (!code) return;
+    const sess = loadSavedSession();
+    connectWsAndSend(
+      {
+        type: 'rejoin_room',
+        code,
+        targetRoomId,
+        prevPlayerId: sess?.roomCode === code ? sess.playerId : undefined,
+        profile: getProfilePayload(),
+      },
+      () => setRoomError('Could not connect to multiplayer server.')
+    );
+  };
+
+  const handleRejoinSavedRoom = () => {
+    if (!savedSession?.roomCode) return;
+    connectWsAndSend(
+      {
+        type: 'rejoin_room',
+        code: savedSession.roomCode,
+        prevPlayerId: savedSession.playerId,
+        profile: getProfilePayload(),
+      },
+      () => setRoomError('Could not reconnect to that room.')
+    );
+  };
+
+  const handleRoomCardClick = (r) => {
+    if (r.isPrivate) {
+      setRoomError('');
+      setLockedCodeInput('');
+      setLockedPromptRoom(r);
+    } else {
+      handleJoinByCode(null, r.code, null);
+    }
+  };
+
+  const handleStartFromLobby = () => {
+    if (isOnline && wsRef.current?.readyState === 1) {
+      wsRef.current.send(JSON.stringify({
+        type: 'start_private',
+        botCount: players.length <= 1 ? config.botCount : 0,
+        config: {
+          ...config,
+          customWords: config.customWordsText.split(',').map((w) => w.trim()).filter(Boolean),
+        },
+      }));
+    } else {
+      startLocalBotMatch();
+    }
+  };
+
+  const currentDrawer = isOnline
+    ? players.find((p) => p.id === onlineDrawerId) || null
+    : players[drawerIndex] || null;
+  const isUserDrawing = Boolean(currentDrawer?.isYou);
+
+  // Local AI-bot engine effects (only run when !isOnline)
+  const beginTurnWordSelection = useCallback(() => {
+    canvasRef.current?.clear();
+    setCurrentWord('');
+    setRevealedIndices(new Set());
+    setHintsUsed(0);
+    setGuessedIds(new Set());
+    setTurnPoints({});
+    setRatingGiven(null);
+
+    const customWords = config.customWordsText.split(',').map((w) => w.trim()).filter(Boolean);
+    const choices = pickRandomWords(config.wordCount, {
+      category: config.category,
+      customWords,
+      customOnly: config.customOnly,
+      exclude: usedWordsRef.current,
+    });
+    setWordChoices(choices);
+    setPhase('choosing');
+  }, [config]);
+
+  const startDrawingWithWord = useCallback((word) => {
+    if (isOnline && wsRef.current?.readyState === 1) {
+      wsRef.current.send(JSON.stringify({ type: 'pick_word', word }));
+      return;
+    }
+    usedWordsRef.current.add(word);
+    setCurrentWord(word);
+    setTimeLeft(config.drawTime);
+    setRevealedIndices(new Set());
+    setHintsUsed(0);
+    setGuessedIds(new Set());
+    setTurnPoints({});
+    setPhase('drawing');
+    if (currentDrawer) {
+      addMessage(`${currentDrawer.name} is drawing now!`, 'drawing');
+    }
+  }, [isOnline, config.drawTime, currentDrawer, addMessage]);
+
+  useEffect(() => {
+    if (isOnline || screen !== 'game' || phase !== 'round_intro') return;
+    const t = setTimeout(() => beginTurnWordSelection(), 1500);
+    return () => clearTimeout(t);
+  }, [isOnline, screen, phase, beginTurnWordSelection]);
+
+  useEffect(() => {
+    if (isOnline || screen !== 'game' || phase !== 'choosing') return;
+    if (!currentDrawer?.isBot || wordChoices.length === 0) return;
+    const t = setTimeout(() => {
+      const pick = wordChoices[Math.floor(Math.random() * wordChoices.length)];
+      startDrawingWithWord(pick);
+    }, 1300);
+    return () => clearTimeout(t);
+  }, [isOnline, screen, phase, currentDrawer, wordChoices, startDrawingWithWord]);
+
+  useEffect(() => {
+    if (screen !== 'game' || phase !== 'drawing' || !currentDrawer?.isBot || !currentWord) return;
+    const steps = getBotDrawingSteps(currentWord);
+    let idx = 0;
+    const interval = setInterval(() => {
+      if (idx >= steps.length) {
+        clearInterval(interval);
+        return;
+      }
+      const step = steps[idx];
+      if (step.type === 'fill') canvasRef.current?.fillAt(step.x, step.y, step.color);
+      else canvasRef.current?.drawStroke(step.pts, step.color, step.size);
+      idx++;
+    }, 650);
+    return () => clearInterval(interval);
+  }, [screen, phase, currentDrawer, currentWord]);
+
+  const finishTurn = useCallback(() => {
+    if (phase !== 'drawing') return;
+    sound.roundEnd();
+    setPhase('turn_end');
+    addMessage(`The word was '${currentWord}'`, 'reveal');
+  }, [phase, currentWord, addMessage]);
+
+  useEffect(() => {
+    if (isOnline || screen !== 'game' || phase !== 'drawing') return;
+    if (timeLeft <= 0) {
+      finishTurn();
+      return;
+    }
+
+    const t = setTimeout(() => {
+      const next = timeLeft - 1;
+      setTimeLeft(next);
+      if (next > 0 && next <= 10) sound.tick(true);
+
+      if (config.maxHints > 0 && currentWord) {
+        const elapsed = config.drawTime - next;
+        const interval = Math.floor(config.drawTime / (config.maxHints + 1));
+        const expectedHints = Math.min(config.maxHints, Math.floor(elapsed / Math.max(8, interval)));
+        if (expectedHints > hintsUsed) {
+          const unrevealed = [];
+          for (let i = 0; i < currentWord.length; i++) {
+            const ch = currentWord[i];
+            if (ch !== ' ' && ch !== '-' && !revealedIndices.has(i)) unrevealed.push(i);
+          }
+          if (unrevealed.length > 1) {
+            const pickIdx = unrevealed[Math.floor(Math.random() * unrevealed.length)];
+            setRevealedIndices((prev) => new Set(prev).add(pickIdx));
+            setHintsUsed((h) => h + 1);
+            sound.hint();
+          }
+        }
+      }
+    }, 1000);
+
+    return () => clearTimeout(t);
+  }, [isOnline, screen, phase, timeLeft, config.drawTime, config.maxHints, currentWord, hintsUsed, revealedIndices, finishTurn]);
+
+  const handlePlayerCorrectGuess = useCallback((playerId) => {
+    if (guessedIds.has(playerId) || phase !== 'drawing') return;
+    const player = players.find((p) => p.id === playerId);
+    if (!player || player.id === currentDrawer?.id) return;
+
+    const mult = GAME_MODES[config.modeId]?.scoreMultiplier || 1;
+    const guessPts = Math.round((80 + (timeLeft / Math.max(1, config.drawTime)) * 220) * mult);
+    const drawerBonus = Math.round(45 * mult);
+
+    sound.correct();
+    const nextGuessed = new Set(guessedIds);
+    nextGuessed.add(playerId);
+    setGuessedIds(nextGuessed);
+
+    setTurnPoints((prev) => ({
+      ...prev,
+      [playerId]: (prev[playerId] || 0) + guessPts,
+      ...(currentDrawer ? { [currentDrawer.id]: (prev[currentDrawer.id] || 0) + drawerBonus } : {}),
+    }));
+
+    setPlayers((prev) =>
+      prev.map((p) => {
+        if (p.id === playerId) return { ...p, score: p.score + guessPts };
+        if (currentDrawer && p.id === currentDrawer.id) return { ...p, score: p.score + drawerBonus };
+        return p;
+      })
+    );
+
+    addMessage(`${player.name} guessed the word!`, 'correct');
+    pushPopup(`${player.name} +${guessPts}`);
+
+    if (nextGuessed.size >= Math.max(1, players.length - 1)) {
+      setTimeout(() => finishTurn(), 650);
+    }
+  }, [guessedIds, phase, players, currentDrawer, config.modeId, config.drawTime, timeLeft, addMessage, finishTurn, pushPopup]);
+
+  useEffect(() => {
+    if (isOnline || screen !== 'game' || phase !== 'drawing' || !isUserDrawing || !currentWord) return;
+    const bots = players.filter((p) => p.isBot);
+    if (bots.length === 0) return;
+
+    const interval = setInterval(() => {
+      const unguessedBots = bots.filter((b) => !guessedIds.has(b.id));
+      if (unguessedBots.length === 0) return;
+      const bot = unguessedBots[Math.floor(Math.random() * unguessedBots.length)];
+      const elapsedRatio = (config.drawTime - timeLeft) / Math.max(1, config.drawTime);
+      const solveChance = elapsedRatio > 0.72 ? 0.55 : elapsedRatio > 0.45 ? 0.3 : 0.12;
+
+      if (Math.random() < solveChance) {
+        handlePlayerCorrectGuess(bot.id);
+      } else {
+        const fake = BOT_RANDOM_GUESSES[Math.floor(Math.random() * BOT_RANDOM_GUESSES.length)];
+        if (fake !== currentWord) addMessage(fake, 'chat', bot.name);
+      }
+    }, 3200);
+
+    return () => clearInterval(interval);
+  });
+
+  useEffect(() => {
+    if (isOnline || screen !== 'game' || phase !== 'turn_end') return;
+    const t = setTimeout(() => {
+      const nextDrawer = drawerIndex + 1;
+      if (nextDrawer < players.length) {
+        setDrawerIndex(nextDrawer);
+        beginTurnWordSelection();
+      } else if (round < config.rounds) {
+        setRound((r) => r + 1);
+        setDrawerIndex(0);
+        setPhase('round_intro');
+      } else {
+        setPhase('game_over');
+        sound.victory();
+        confetti({ particleCount: 110, spread: 75, origin: { y: 0.6 } });
+      }
+    }, 3200);
+    return () => clearTimeout(t);
+  }, [isOnline, screen, phase, drawerIndex, players.length, round, config.rounds, beginTurnWordSelection]);
+
+  const handleGuessSubmit = (e) => {
+    e.preventDefault();
+    const raw = guessInput.trim();
+    if (!raw) return;
+    setGuessInput('');
+
+    if (isOnline && wsRef.current?.readyState === 1) {
+      wsRef.current.send(JSON.stringify({ type: 'guess', text: raw }));
+      return;
+    }
+
+    const you = players.find((p) => p.isYou);
+    if (!you) return;
+
+    if (phase === 'drawing' && !isUserDrawing && !guessedIds.has('you')) {
+      const cleanGuess = raw.toLowerCase();
+      const target = currentWord.toLowerCase();
+      if (cleanGuess === target) {
+        handlePlayerCorrectGuess('you');
+        return;
+      }
+      if (target.length >= 4 && levenshtein(cleanGuess, target) <= 2) {
+        addMessage(raw, 'chat', you.name);
+        addMessage(`'${raw}' is close!`, 'close');
+        sound.close();
+        return;
+      }
+    }
+    addMessage(raw, 'chat', you.name);
+  };
+
+  const handleRate = (dir) => {
+    if (ratingGiven) return;
+    setRatingGiven(dir);
+    if (isOnline && wsRef.current?.readyState === 1) {
+      wsRef.current.send(JSON.stringify({ type: 'rate', dir }));
+      return;
+    }
+    addMessage(
+      dir === 'up' ? `${playerName || 'Player'} liked the drawing!` : `${playerName || 'Player'} disliked the drawing!`,
+      dir === 'up' ? 'correct' : 'warn'
+    );
+  };
+
+  // Copy Invite Link (used by button AND clicking on (You) in players list)
+  const copyRoomInviteLink = useCallback(() => {
+    const code = roomCode || customRoomCode || 'LOBBY';
+    const url = `${window.location.origin}/?room=${code}`;
+    navigator.clipboard?.writeText(url).catch(() => {});
+    setCopiedInvite(true);
+    pushPopup(`Link copied! Code: ${code}`);
+    setTimeout(() => setCopiedInvite(false), 2000);
+  }, [roomCode, customRoomCode, pushPopup]);
+
+  // Report / Vote-Kick Player (Majority Vote)
+  const handleVoteKick = (target) => {
+    if (!target || target.isYou) return;
+    if (isOnline && wsRef.current?.readyState === 1) {
+      wsRef.current.send(JSON.stringify({ type: 'vote_kick', targetId: target.id }));
+      setMyKickVotes((prev) => new Set(prev).add(target.id));
+      return;
+    }
+
+    // Offline / Bot mode majority vote
+    if (myKickVotes.has(target.id)) return;
+    const nextVotes = new Set(myKickVotes).add(target.id);
+    setMyKickVotes(nextVotes);
+
+    const majority = Math.floor(players.length / 2) + 1;
+    const currentCount = (localKickCounts[target.id] || 0) + 1;
+    addMessage(`You voted to kick ${target.name} (${currentCount}/${majority} votes)`, 'warn');
+
+    // Bots also weigh in after a short delay to reach majority if <= 3 players or random vote
+    setTimeout(() => {
+      const botSupport = Math.max(1, majority - 1);
+      const totalVotes = currentCount + botSupport;
+      if (totalVotes >= majority) {
+        addMessage(`${target.name} was kicked by majority vote!`, 'warn');
+        pushPopup(`${target.name} kicked!`);
+        setPlayers((prev) => {
+          const idx = prev.findIndex((p) => p.id === target.id);
+          const nextList = prev.filter((p) => p.id !== target.id);
+          if (idx !== -1 && idx === drawerIndex && phase === 'drawing') {
+            setTimeout(() => finishTurn(), 300);
+          }
+          return nextList;
+        });
+      } else {
+        setLocalKickCounts((prev) => ({ ...prev, [target.id]: totalVotes }));
+      }
+    }, 650);
+  };
+
+  const handleInstallPwa = async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    await installPrompt.userChoice;
+    setInstallPrompt(null);
+  };
+
+  const sortedPlayers = useMemo(() => {
+    return [...players].sort((a, b) => b.score - a.score);
+  }, [players]);
+
+  const rankMap = useMemo(() => {
+    const map = {};
+    sortedPlayers.forEach((p, i) => {
+      map[p.id] = i + 1;
+    });
+    return map;
+  }, [sortedPlayers]);
+
+  const renderOverlay = () => {
+    if (phase === 'round_intro') {
+      return (
+        <div className="db-overlay-card db-anim-pop">
+          <div className="db-round-banner">Round {round}</div>
+          <div className="db-round-sub">of {config.rounds} • {GAME_MODES[config.modeId]?.name}</div>
+        </div>
+      );
+    }
+    if (phase === 'choosing') {
+      if (isUserDrawing) {
+        return (
+          <div className="db-overlay-card db-anim-pop">
+            <h3 className="db-overlay-title">Choose a word</h3>
+            <div className="db-word-choices">
+              {wordChoices.map((w) => (
+                <button key={w} type="button" className="db-word-pill" onClick={() => startDrawingWithWord(w)}>
+                  {w}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      }
+      return (
+        <div className="db-overlay-card db-anim-pop">
+          {currentDrawer && <Avatar {...currentDrawer} size={64} />}
+          <h3 className="db-overlay-title">{currentDrawer?.name || 'Someone'} is choosing a word!</h3>
+        </div>
+      );
+    }
+    if (phase === 'turn_end') {
+      return (
+        <div className="db-overlay-card db-anim-pop">
+          <div className="db-reveal-label">The word was</div>
+          <div className="db-reveal-word">{currentWord}</div>
+          <div className="db-turn-scores">
+            {players.map((p) => {
+              const pts = turnPoints[p.id] || 0;
+              return (
+                <div key={p.id} className="db-turn-score-row">
+                  <span>{p.name}</span>
+                  <span className={pts > 0 ? 'db-pts-pos' : 'db-pts-zero'}>+{pts}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+    if (phase === 'game_over') {
+      const winner = sortedPlayers[0];
+      const prizes = ['🥇 1st Prize', '🥈 2nd Prize', '🥉 3rd Prize'];
+      return (
+        <div className="db-overlay-card db-overlay-podium db-anim-pop">
+          <Trophy size={36} className="db-trophy-icon" />
+          <h3 className="db-overlay-title">{winner?.name} wins the Crown!</h3>
+
+          <div className="db-podium-list">
+            {sortedPlayers.slice(0, 3).map((p, idx) => (
+              <div key={p.id} className={`db-podium-item rank-${idx + 1}`}>
+                <span className="db-prize-tag">{prizes[idx]}</span>
+                <Avatar {...p} size={idx === 0 ? 54 : 44} isCrown={idx === 0} />
+                <div className="db-podium-name">#{idx + 1} {p.name}</div>
+                <div className="db-podium-score">{p.score} pts</div>
+              </div>
+            ))}
+          </div>
+
+          {sortedPlayers.length > 3 && (
+            <div className="db-other-ranks">
+              {sortedPlayers.slice(3).map((p, idx) => (
+                <div key={p.id} className="db-other-rank-row">
+                  <span>#{idx + 4} {p.name}</span>
+                  <span>{p.score} pts</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="db-podium-actions">
+            <button type="button" className="db-btn db-btn-green" onClick={handleStartFromLobby}>
+              <RotateCcw size={16} /> Play Again
+            </button>
+            <button type="button" className="db-btn db-btn-blue" onClick={() => navigateTo('lobby')}>
+              Room Settings
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return null;
+  };
+
+  return (
+    <div className="db-app">
+      <div className="db-bg-orbs" aria-hidden="true">
+        <span className="db-orb db-orb-1" />
+        <span className="db-orb db-orb-2" />
+        <span className="db-orb db-orb-3" />
+      </div>
+
+      <div className="db-score-popups" aria-hidden="true">
+        {scorePopups.map((pop) => (
+          <div key={pop.id} className="db-score-popup">{pop.text}</div>
+        ))}
+      </div>
+
+      {/* NETWORK / RECONNECTING BANNER */}
+      {screen !== 'home' && !isOnline && (networkState === 'offline' || networkState === 'reconnecting') && (
+        <div className="db-net-banner" role="status">
+          <WifiOff size={16} />
+          <span>
+            {networkState === 'offline'
+              ? 'Network offline — waiting for connection...'
+              : `Connection lost — Reconnecting in ${reconnectCountdown}s...`}
+          </span>
+          <button
+            type="button"
+            className="db-btn-sm"
+            onClick={() => {
+              reconnectAttemptRef.current = 0;
+              setNetworkState('reconnecting');
+              handleRejoinSavedRoom();
+            }}
+          >
+            <RefreshCw size={13} /> Retry Now
+          </button>
+        </div>
+      )}
+
+      {/* HOME SCREEN */}
+      {screen === 'home' && (
+        <main className="db-home">
+          <div className="db-home-top-actions">
+            <button type="button" className="db-icon-btn" onClick={toggleFullscreen} title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}>
+              {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+            </button>
+            <button type="button" className="db-icon-btn" onClick={() => setShowSettings(true)} title="Settings">
+              <Settings size={18} />
+            </button>
+          </div>
+
+          <header className="db-home-hero">
+            <Logo size="lg" />
+            <p className="db-home-tagline">
+              Public Online &amp; Private Rooms • <strong>{ALL_WORDS.length.toLocaleString()}+</strong> words
+            </p>
+            <div className="db-hero-avatars">
+              {BOT_PROFILES.map((b) => (
+                <Avatar key={b.id} {...b} size={40} />
+              ))}
+            </div>
+          </header>
+
+          <section className="db-card db-home-card">
+            {savedSession?.roomCode && (
+              <div className="db-rejoin-banner">
+                <div>
+                  <strong>Previous Room #{savedSession.roomCode}</strong>
+                  <span>Score preserved: {savedSession.score || 0} pts</span>
+                </div>
+                <button type="button" className="db-btn db-btn-green" onClick={handleRejoinSavedRoom}>
+                  <Wifi size={16} /> Rejoin Room
+                </button>
+              </div>
+            )}
+            <div className="db-input-row">
+              <input
+                type="text"
+                className="db-input"
+                placeholder="Enter your name..."
+                maxLength={16}
+                value={playerName}
+                onChange={(e) => setPlayerName(e.target.value)}
+              />
+              <select
+                className="db-select"
+                value={config.category}
+                onChange={(e) => setConfig((c) => ({ ...c, category: e.target.value }))}
+              >
+                {CATEGORY_NAMES.map((cat) => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="db-customizer">
+              <div className="db-customizer-arrows">
+                <button type="button" onClick={() => cycleAvatarPart('eyes', AVATAR_EYES, -1)} title="Previous eyes"><ChevronLeft size={18} /></button>
+                <button type="button" onClick={() => cycleAvatarPart('mouth', AVATAR_MOUTHS, -1)} title="Previous mouth"><ChevronLeft size={18} /></button>
+                <button type="button" onClick={() => cycleAvatarPart('color', AVATAR_COLORS, -1)} title="Previous color"><ChevronLeft size={18} /></button>
+                <button type="button" onClick={() => cycleAvatarPart('hat', AVATAR_HATS, -1)} title="Previous hat"><ChevronLeft size={18} /></button>
+              </div>
+              <div className="db-customizer-preview">
+                <Avatar {...avatar} size={86} />
+                <button type="button" className="db-dice-btn" onClick={randomizeAvatar} title="Randomize Avatar">
+                  <Dices size={18} />
+                </button>
+              </div>
+              <div className="db-customizer-arrows">
+                <button type="button" onClick={() => cycleAvatarPart('eyes', AVATAR_EYES, 1)} title="Next eyes"><ChevronRight size={18} /></button>
+                <button type="button" onClick={() => cycleAvatarPart('mouth', AVATAR_MOUTHS, 1)} title="Next mouth"><ChevronRight size={18} /></button>
+                <button type="button" onClick={() => cycleAvatarPart('color', AVATAR_COLORS, 1)} title="Next color"><ChevronRight size={18} /></button>
+                <button type="button" onClick={() => cycleAvatarPart('hat', AVATAR_HATS, 1)} title="Next hat"><ChevronRight size={18} /></button>
+              </div>
+            </div>
+
+            <div className="db-home-actions">
+              <button type="button" className="db-btn db-btn-green db-btn-xl" onClick={handlePlayPublic}>
+                <Play size={20} fill="currentColor" /> Play! (Public Online)
+              </button>
+              <div className="db-split-actions">
+                <button type="button" className="db-btn db-btn-blue" onClick={() => handleOpenPrivateLobby(false)}>
+                  <Unlock size={17} /> Host Public Room
+                </button>
+                <button type="button" className="db-btn db-btn-blue" onClick={() => handleOpenPrivateLobby(true)}>
+                  <Lock size={17} /> Create Private Room
+                </button>
+              </div>
+
+              <form className="db-join-row" onSubmit={(e) => handleJoinByCode(e)}>
+                <input
+                  type="text"
+                  className="db-input"
+                  placeholder="Enter Room Code..."
+                  maxLength={12}
+                  value={joinCodeInput}
+                  onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                />
+                <button type="submit" className="db-btn db-btn-amber">
+                  <LogIn size={18} /> Join
+                </button>
+              </form>
+              {roomError && <div className="db-msg-warn" style={{ textAlign: 'center', fontSize: '0.85rem' }}>{roomError}</div>}
+
+              {installPrompt && (
+                <button type="button" className="db-btn db-btn-amber" onClick={handleInstallPwa}>
+                  <Download size={18} /> Install PWA App
+                </button>
+              )}
+            </div>
+          </section>
+
+          {/* LIVE ROOMS BROWSER (PUBLIC UNLOCKED & PRIVATE LOCKED) */}
+          <section className="db-card db-rooms-card">
+            <div className="db-rooms-header">
+              <h3 className="db-rooms-title">Live Rooms</h3>
+              <div className="db-rooms-tabs">
+                <button type="button" className={roomTab === 'all' ? 'active' : ''} onClick={() => setRoomTab('all')}>All</button>
+                <button type="button" className={roomTab === 'public' ? 'active' : ''} onClick={() => setRoomTab('public')}>Public 🔓</button>
+                <button type="button" className={roomTab === 'private' ? 'active' : ''} onClick={() => setRoomTab('private')}>Private 🔒</button>
+              </div>
+            </div>
+
+            <div className="db-rooms-list">
+              {liveRooms
+                .filter((r) => roomTab === 'all' || (roomTab === 'public' ? !r.isPrivate : r.isPrivate))
+                .map((r) => (
+                  <div key={r.id} className="db-room-item">
+                    <div className="db-room-item-info">
+                      <span className={`db-lock-badge ${r.isPrivate ? 'locked' : 'unlocked'}`}>
+                        {r.isPrivate ? <Lock size={13} /> : <Unlock size={13} />}
+                      </span>
+                      <div>
+                        <div className="db-room-item-name">{r.name}</div>
+                        <div className="db-room-item-meta">
+                          {r.playerCount}/{r.maxPlayers} players • {GAME_MODES[r.modeId]?.name || 'Classic'} • Round {r.round}/{r.totalRounds}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className={`db-btn-sm ${r.isPrivate ? 'db-btn-lock' : 'db-btn-unlock'}`}
+                      onClick={() => handleRoomCardClick(r)}
+                    >
+                      {r.isPrivate ? 'Enter Code' : 'Join'}
+                    </button>
+                  </div>
+                ))}
+              {liveRooms.filter((r) => roomTab === 'all' || (roomTab === 'public' ? !r.isPrivate : r.isPrivate)).length === 0 && (
+                <div className="db-rooms-empty">
+                  No active rooms yet — click <strong>Play!</strong> or <strong>Host Public/Private Room</strong> above!
+                </div>
+              )}
+            </div>
+          </section>
+        </main>
+      )}
+
+      {/* PRIVATE ROOM LOBBY */}
+      {screen === 'lobby' && (
+        <main className="db-lobby">
+          <header className="db-topbar">
+            <button type="button" className="db-icon-btn" onClick={() => setShowBackWarning(true)} title="Back">
+              <ArrowLeft size={20} />
+            </button>
+            <Logo size="sm" />
+            <div className="db-topbar-right">
+              <button type="button" className="db-icon-btn" onClick={toggleFullscreen} title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}>
+                {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+              </button>
+              <button type="button" className="db-icon-btn" onClick={() => setShowSettings(true)} title="Settings">
+                <Settings size={20} />
+              </button>
+            </div>
+          </header>
+
+          <section className="db-card db-lobby-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+              <h2 className="db-section-title" style={{ margin: 0 }}>Private Room Settings</h2>
+              <button type="button" className="db-room-pill" onClick={copyRoomInviteLink}>
+                {copiedInvite ? <Check size={14} /> : <Copy size={14} />}
+                Code: {roomCode}
+              </button>
+            </div>
+
+            <div className="db-modes-grid">
+              {Object.values(GAME_MODES).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={`db-mode-card ${config.modeId === m.id ? 'active' : ''}`}
+                  onClick={() => applyModePreset(m.id)}
+                >
+                  <div className="db-mode-head">
+                    <strong>{m.name}</strong>
+                    <span className="db-mode-badge" style={{ backgroundColor: m.color }}>{m.badge}</span>
+                  </div>
+                  <p>{m.description}</p>
+                </button>
+              ))}
+            </div>
+
+            <div className="db-lobby-grid">
+              <label className="db-field">
+                <span>Max Players (10 / 20 / 30)</span>
+                <select
+                  value={config.maxPlayers}
+                  onChange={(e) => setConfig((c) => ({ ...c, maxPlayers: Number(e.target.value) }))}
+                >
+                  {[4, 8, 10, 15, 20, 25, 30].map((n) => (
+                    <option key={n} value={n}>{n} Players</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="db-field">
+                <span>{lobbyIsPrivate ? 'Private Room Code' : 'Room Tag'}</span>
+                <input
+                  type="text"
+                  className="db-input"
+                  maxLength={12}
+                  value={customRoomCode}
+                  onChange={(e) => {
+                    const v = e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+                    setCustomRoomCode(v);
+                    if (!isOnline) setRoomCode(v || makeRandomCode());
+                  }}
+                />
+              </label>
+
+              <label className="db-field">
+                <span>Fill Empty Slots w/ Bots</span>
+                <select
+                  value={config.botCount}
+                  onChange={(e) => setConfig((c) => ({ ...c, botCount: Number(e.target.value) }))}
+                >
+                  <option value={0}>0 Bots (Friends Only)</option>
+                  <option value={1}>+1 Bot</option>
+                  <option value={2}>+2 Bots</option>
+                  <option value={3}>+3 Bots</option>
+                  <option value={4}>+4 Bots</option>
+                </select>
+              </label>
+
+              <label className="db-field">
+                <span>Drawtime (sec)</span>
+                <select
+                  value={config.drawTime}
+                  onChange={(e) => setConfig((c) => ({ ...c, drawTime: Number(e.target.value) }))}
+                >
+                  {[35, 50, 60, 80, 100, 120].map((s) => (
+                    <option key={s} value={s}>{s}s</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="db-field">
+                <span>Rounds</span>
+                <select
+                  value={config.rounds}
+                  onChange={(e) => setConfig((c) => ({ ...c, rounds: Number(e.target.value) }))}
+                >
+                  {[2, 3, 4, 5, 7].map((r) => (
+                    <option key={r} value={r}>{r} Rounds</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="db-field">
+                <span>Hints Revealed</span>
+                <select
+                  value={config.maxHints}
+                  onChange={(e) => setConfig((c) => ({ ...c, maxHints: Number(e.target.value) }))}
+                >
+                  <option value={0}>0 (No Hints)</option>
+                  <option value={1}>1 Hint</option>
+                  <option value={2}>2 Hints</option>
+                  <option value={3}>3 Hints</option>
+                  <option value={4}>4 Hints</option>
+                </select>
+              </label>
+
+              <label className="db-field">
+                <span>Word Category</span>
+                <select
+                  value={config.category}
+                  onChange={(e) => setConfig((c) => ({ ...c, category: e.target.value }))}
+                >
+                  {CATEGORY_NAMES.map((cat) => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="db-custom-words-box">
+              <div className="db-custom-words-head">
+                <span>Custom Words (comma-separated)</span>
+                <label className="db-checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={config.customOnly}
+                    onChange={(e) => setConfig((c) => ({ ...c, customOnly: e.target.checked }))}
+                  />
+                  Use custom words only
+                </label>
+              </div>
+              <textarea
+                rows={2}
+                placeholder="e.g. biryani, cricket, lightsaber, chai..."
+                value={config.customWordsText}
+                onChange={(e) => setConfig((c) => ({ ...c, customWordsText: e.target.value }))}
+              />
+            </div>
+
+            <div className="db-lobby-footer">
+              <button type="button" className="db-btn db-btn-blue" onClick={copyRoomInviteLink}>
+                {copiedInvite ? <Check size={17} /> : <Copy size={17} />}
+                {copiedInvite ? 'Copied Link!' : 'Copy Invite Link'}
+              </button>
+              <button type="button" className="db-btn db-btn-green db-btn-lg" onClick={handleStartFromLobby}>
+                <Play size={18} fill="currentColor" /> Start!
+              </button>
+            </div>
+          </section>
+        </main>
+      )}
+
+      {/* GAME SCREEN: Board on Top, Players (Left) + Chat (Right) Below */}
+      {screen === 'game' && (
+        <div className="db-game">
+          <header className="db-game-header">
+            <div className="db-header-left">
+              <button type="button" className="db-icon-btn-light" onClick={() => setShowBackWarning(true)} title="Leave Game">
+                <ArrowLeft size={18} />
+              </button>
+              <AnimatedTimer timeLeft={timeLeft} totalTime={config.drawTime} />
+              <div className="db-round-meta">
+                <span className="db-round-text">Round {round}/{config.rounds}</span>
+                <span className="db-mode-mini">{GAME_MODES[config.modeId]?.name}</span>
+              </div>
+            </div>
+
+            <WordHintBar
+              word={currentWord}
+              isDrawer={isUserDrawing}
+              revealedIndices={revealedIndices}
+              maxHints={config.maxHints}
+              hintsUsed={hintsUsed}
+              showHintLetters={showHintLetters}
+              onToggleHintLetters={() => setShowHintLetters((v) => !v)}
+              phase={phase}
+            />
+
+            <div className="db-header-right">
+              <button type="button" className="db-room-pill" onClick={copyRoomInviteLink} title="Click to copy invite link">
+                {copiedInvite ? <Check size={13} /> : <Copy size={13} />}
+                {roomCode}
+              </button>
+              <button type="button" className="db-icon-btn-light" onClick={toggleFullscreen} title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}>
+                {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+              </button>
+              <button type="button" className="db-icon-btn-light" onClick={() => setShowSettings(true)} title="Settings">
+                <Settings size={20} />
+              </button>
+            </div>
+          </header>
+
+          <div className="db-game-body">
+            {/* BOARD ON TOP */}
+            <div className="db-canvas-col">
+              <DrawingPad
+                ref={canvasRef}
+                canDraw={phase === 'drawing' && isUserDrawing}
+                showRating={phase === 'drawing'}
+                ratingGiven={ratingGiven}
+                onRate={handleRate}
+                overlay={renderOverlay()}
+                onStroke={(pts, color, size) => {
+                  if (isOnline && wsRef.current?.readyState === 1) {
+                    wsRef.current.send(JSON.stringify({ type: 'draw_stroke', pts, color, size }));
+                  }
+                }}
+                onFill={(x, y, color) => {
+                  if (isOnline && wsRef.current?.readyState === 1) {
+                    wsRef.current.send(JSON.stringify({ type: 'fill_at', x, y, color }));
+                  }
+                }}
+                onClearCanvas={() => {
+                  if (isOnline && wsRef.current?.readyState === 1) {
+                    wsRef.current.send(JSON.stringify({ type: 'clear_canvas' }));
+                  }
+                }}
+              />
+            </div>
+
+            {/* BELOW BOARD: LEFT = PLAYERS, RIGHT = CHAT */}
+            <div className="db-bottom-panels">
+              <aside className="db-players-panel">
+                {sortedPlayers.map((p, idx) => {
+                  const isDrawing = currentDrawer?.id === p.id && (phase === 'drawing' || phase === 'choosing');
+                  const hasGuessed = guessedIds.has(p.id);
+                  const isOwner = p.isOwner || p.id === onlineOwnerId;
+                  const votes = isOnline ? (p.kickVotes || 0) : (localKickCounts[p.id] || 0);
+                  const majority = Math.floor(players.length / 2) + 1;
+
+                  return (
+                    <div
+                      key={p.id}
+                      className={`db-player-row ${hasGuessed ? 'guessed' : ''} ${p.isYou ? 'is-you' : ''} ${isDrawing ? 'is-drawing' : ''}`}
+                      onClick={p.isYou ? copyRoomInviteLink : undefined}
+                      title={p.isYou ? 'Click to copy room invite link!' : undefined}
+                    >
+                      <span className="db-player-rank">#{idx + 1}</span>
+                      <Avatar
+                        {...p}
+                        size={34}
+                        isCrown={isOwner || (idx === 0 && p.score > 0)}
+                        isDrawing={isDrawing}
+                      />
+                      <div className="db-player-info">
+                        <div className="db-player-name">
+                          {p.name} {p.isYou && <span className="db-you-tag">(You • Tap to Copy)</span>}
+                          {p.disconnected && <span className="db-dc-tag"> (Reconnecting...)</span>}
+                        </div>
+                        <div className="db-player-pts">{p.score} points</div>
+                      </div>
+                      {!p.isYou && players.length > 2 && (
+                        <button
+                          type="button"
+                          className="db-kick-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleVoteKick(p);
+                          }}
+                          disabled={myKickVotes.has(p.id)}
+                          title="Vote to kick player (majority vote)"
+                        >
+                          <Flag size={11} />
+                          {votes > 0 ? `${votes}/${majority}` : 'Kick'}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </aside>
+
+              <section className="db-chat-panel">
+                <div className="db-chat-feed">
+                  {messages.map((m) => (
+                    <div key={m.id} className={`db-msg db-msg-${m.type}`}>
+                      {m.sender ? (
+                        <>
+                          <strong>{m.sender}:</strong> {m.text}
+                        </>
+                      ) : (
+                        m.text
+                      )}
+                    </div>
+                  ))}
+                  <div ref={chatEndRef} />
+                </div>
+
+                <form className="db-guess-form" onSubmit={handleGuessSubmit}>
+                  <input
+                    type="text"
+                    className="db-guess-input"
+                    placeholder={
+                      isUserDrawing
+                        ? 'Chat with players...'
+                        : guessedIds.has(myOnlineId)
+                        ? 'You guessed it! Chat here...'
+                        : 'Type your guess here...'
+                    }
+                    value={guessInput}
+                    onChange={(e) => setGuessInput(e.target.value)}
+                  />
+                  <button type="submit" className="db-guess-send" aria-label="Send">
+                    <Send size={16} />
+                  </button>
+                </form>
+              </section>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <BackWarningModal
+        isOpen={showBackWarning}
+        contextLabel={screen === 'game' ? 'the match' : 'the room'}
+        onStay={() => setShowBackWarning(false)}
+        onLeave={confirmLeaveToHome}
+      />
+
+      <SettingsModal
+        isOpen={showSettings}
+        onClose={() => setShowSettings(false)}
+        volume={volume}
+        onVolumeChange={(v) => {
+          setVolume(v);
+          if (v > 0 && muted) setMuted(false);
+        }}
+        muted={muted}
+        onToggleMute={() => setMuted((m) => !m)}
+        showHintLetters={showHintLetters}
+        onToggleHintLetters={() => setShowHintLetters((v) => !v)}
+      />
+
+      {/* LOCKED PRIVATE ROOM CODE MODAL */}
+      {lockedPromptRoom && (
+        <div className="db-modal-backdrop" role="dialog" aria-modal="true">
+          <div className="db-modal db-modal-warn">
+            <div className="db-warn-icon" style={{ background: '#eff6ff', color: '#1d4ed8' }}>
+              <Lock size={28} />
+            </div>
+            <h2 className="db-modal-title">Private Room Locked</h2>
+            <p className="db-modal-desc">
+              Enter the unique room code for <strong>{lockedPromptRoom.name}</strong> to join.
+            </p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleJoinByCode(e, lockedCodeInput, lockedPromptRoom.id);
+                setLockedPromptRoom(null);
+              }}
+              style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+            >
+              <input
+                type="text"
+                className="db-input"
+                placeholder="ENTER CODE..."
+                autoFocus
+                maxLength={12}
+                value={lockedCodeInput}
+                onChange={(e) => setLockedCodeInput(e.target.value.toUpperCase())}
+                style={{ textAlign: 'center', letterSpacing: 2 }}
+              />
+              <div className="db-modal-actions">
+                <button type="button" className="db-btn db-btn-red" onClick={() => setLockedPromptRoom(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="db-btn db-btn-green">
+                  Unlock &amp; Join
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

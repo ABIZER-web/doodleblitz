@@ -416,9 +416,15 @@ body,
 
 .db-modes-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(2, 1fr);
   gap: 10px;
   margin-bottom: 16px;
+}
+
+@media (min-width: 700px) {
+  .db-modes-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
 }
 
 .db-mode-card {
@@ -465,9 +471,16 @@ body,
 
 .db-lobby-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
   margin-bottom: 14px;
+}
+
+@media (min-width: 700px) {
+  .db-lobby-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+  }
 }
 
 .db-field {
@@ -505,10 +518,16 @@ body,
 }
 
 .db-lobby-footer {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 10px;
-  justify-content: flex-end;
-  flex-wrap: wrap;
+}
+
+@media (min-width: 600px) {
+  .db-lobby-footer {
+    display: flex;
+    justify-content: flex-end;
+  }
 }
 
 /* GAME SCREEN: True Edge-to-Edge Full Screen */
@@ -1128,8 +1147,9 @@ body,
 }
 
 @media (max-width: 480px) {
-  .db-split-actions {
-    grid-template-columns: 1fr;
+  .db-split-actions .db-btn {
+    padding: 10px 8px;
+    font-size: 0.86rem;
   }
 }
 
@@ -1800,6 +1820,12 @@ body,
   gap: 8px;
   font-size: 0.78rem;
   font-weight: 700;
+}
+
+@media (max-width: 480px) {
+  .db-hotkeys-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 
 .db-hotkeys-grid kbd {

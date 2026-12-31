@@ -1334,6 +1334,101 @@ body,
   font-weight: 800;
 }
 
+/* ANIMATED LOADING OVERLAY */
+.db-loading-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: radial-gradient(circle at center, rgba(29, 78, 216, 0.94), rgba(15, 37, 87, 0.97));
+  backdrop-filter: blur(8px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  animation: dbPop 0.2s ease-out;
+}
+
+.db-loading-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+
+.db-loading-dots {
+  display: flex;
+  gap: 8px;
+}
+
+.db-loading-dots span {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fde047;
+  animation: dbLoadBounce 0.9s infinite ease-in-out;
+}
+
+.db-loading-dots span:nth-child(2) {
+  animation-delay: 0.15s;
+  background: #38bdf8;
+}
+
+.db-loading-dots span:nth-child(3) {
+  animation-delay: 0.3s;
+  background: #4ade80;
+}
+
+.db-loading-text {
+  margin: 0;
+  font-weight: 800;
+  font-size: 1rem;
+  color: #e0f2fe;
+  letter-spacing: 0.3px;
+}
+
+/* WAITING FOR FRIENDS & 2-PLAYER WARNING */
+.db-waiting-friends {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #93c5fd;
+  margin-top: 3px;
+}
+
+.db-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #4ade80;
+  animation: dbPulseRing 1.4s infinite;
+}
+
+.db-lobby-error {
+  background: rgba(239, 68, 68, 0.2);
+  border: 1.5px solid #f87171;
+  color: #fecaca;
+  font-weight: 800;
+  font-size: 0.9rem;
+  padding: 9px 12px;
+  border-radius: 10px;
+  text-align: center;
+  margin-bottom: 12px;
+  animation: dbPop 0.2s ease-out;
+}
+
+@keyframes dbLoadBounce {
+  0%, 80%, 100% { transform: scale(0.6); opacity: 0.5; }
+  40% { transform: scale(1.2); opacity: 1; }
+}
+
+@keyframes dbPulseRing {
+  0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.7); }
+  70% { box-shadow: 0 0 0 8px rgba(74, 222, 128, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0); }
+}
+
 @media (max-width: 640px) {
   .db-bottom-panels {
     grid-template-columns: 0.9fr 1.25fr;

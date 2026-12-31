@@ -1,4 +1,4 @@
-const CACHE_NAME = 'doodleblitz-v5';
+const CACHE_NAME = 'doodleblitz-v6';
 const ASSETS = [
   '/',
   '/index.html',
@@ -8,6 +8,10 @@ const ASSETS = [
   '/loading-25.jpg',
   '/loading-50.jpg',
   '/loading-100.jpg',
+  '/loading-pwa-0.jpg',
+  '/loading-pwa-25.jpg',
+  '/loading-pwa-50.jpg',
+  '/loading-pwa-100.jpg',
   '/icon.svg',
   '/icon-192.png',
   '/icon-512.png'

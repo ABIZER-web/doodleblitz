@@ -1421,6 +1421,16 @@ body,
   object-fit: cover;
 }
 
+.db-loading-art-wrap.pwa-portrait {
+  max-width: 280px;
+  margin: 0 auto;
+}
+
+.db-loading-art-wrap.pwa-portrait .db-loading-art {
+  aspect-ratio: 9 / 16;
+  max-height: 55dvh;
+}
+
 .db-loading-bar-wrap {
   width: 100%;
   display: flex;

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Volume2, VolumeX, X, Keyboard, Sparkles, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Volume2, VolumeX, X, Keyboard, Sparkles, RotateCcw, Maximize2, Minimize2, Copy, Check, Link2 } from 'lucide-react';
 
 export const DEFAULT_HOTKEYS = {
   brush: 'b',
@@ -55,6 +55,14 @@ export function SettingsModal({
   onToggleHintLetters,
   hotkeys = DEFAULT_HOTKEYS,
   onChangeHotkeys,
+  isFullscreen = false,
+  onToggleFullscreen,
+  roomCode = '',
+  roomName = '',
+  isPrivate = true,
+  isMatchmaking = false,
+  onCopyInviteLink,
+  copiedInvite = false,
 }) {
   const [listeningAction, setListeningAction] = useState(null);
 
@@ -137,6 +145,35 @@ export function SettingsModal({
               {showHintLetters ? 'Visible' : 'Hidden'}
             </button>
           </div>
+
+          {onToggleFullscreen && (
+            <div className="db-setting-row">
+              <div className="db-setting-label">
+                {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+                <span>Display Mode</span>
+              </div>
+              <button
+                type="button"
+                className={`db-toggle-pill ${isFullscreen ? 'on' : 'off'}`}
+                onClick={onToggleFullscreen}
+              >
+                {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+              </button>
+            </div>
+          )}
+
+          {roomCode && !isMatchmaking && (
+            <div className="db-setting-row">
+              <div className="db-setting-label">
+                <Link2 size={18} />
+                <span>{isPrivate ? `Private Room (${roomCode})` : roomName || 'Public Room'}</span>
+              </div>
+              <button type="button" className="db-btn-sm" onClick={onCopyInviteLink}>
+                {copiedInvite ? <Check size={13} /> : <Copy size={13} />}
+                {copiedInvite ? 'Copied!' : 'Copy Link'}
+              </button>
+            </div>
+          )}
 
           <div className="db-hotkeys-box">
             <div className="db-hotkeys-head">

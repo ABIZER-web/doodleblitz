@@ -2963,21 +2963,6 @@ export default function App() {
             />
 
             <div className="db-header-right">
-              {!isMatchmaking && lobbyIsPrivate && (
-                <button type="button" className="db-room-pill" onClick={copyRoomInviteLink} title="Click to copy invite link">
-                  {copiedInvite ? <Check size={13} /> : <Copy size={13} />}
-                  {roomCode}
-                </button>
-              )}
-              {!isMatchmaking && !lobbyIsPrivate && (
-                <span className="db-room-pill" title="Public Room">
-                  <Unlock size={13} />
-                  {customRoomName || 'Public Room'}
-                </span>
-              )}
-              <button type="button" className="db-icon-btn-light" onClick={toggleFullscreen} title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}>
-                {isFullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-              </button>
               <button type="button" className="db-icon-btn-light" onClick={() => setShowSettings(true)} title="Settings">
                 <Settings size={20} />
               </button>
@@ -3132,6 +3117,14 @@ export default function App() {
         onToggleHintLetters={() => setShowHintLetters((v) => !v)}
         hotkeys={hotkeys}
         onChangeHotkeys={handleHotkeysChange}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={toggleFullscreen}
+        roomCode={screen === 'game' || screen === 'lobby' ? roomCode : ''}
+        roomName={customRoomName}
+        isPrivate={lobbyIsPrivate}
+        isMatchmaking={isMatchmaking}
+        onCopyInviteLink={copyRoomInviteLink}
+        copiedInvite={copiedInvite}
       />
 
       {/* LOCKED PRIVATE ROOM CODE MODAL */}

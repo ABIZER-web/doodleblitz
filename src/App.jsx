@@ -1525,6 +1525,7 @@ export default function App() {
       if (isUserDrawing) {
         return (
           <div className="db-overlay-card db-anim-pop">
+            <span className="db-turn-badge">⚡ Your Turn to Draw</span>
             <h3 className="db-overlay-title">Choose a word</h3>
             <div className="db-choose-timer-wrap">
               <span className={`db-choose-timer-text ${chooseTimeLeft <= 5 ? 'urgent' : ''}`}>
@@ -1544,6 +1545,7 @@ export default function App() {
                 </button>
               ))}
             </div>
+            <span className="db-choose-hint">Pick a word before the timer runs out!</span>
           </div>
         );
       }

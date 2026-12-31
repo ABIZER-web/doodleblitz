@@ -59,6 +59,7 @@ import {
   findOpenPublicRoom,
   leaveSupabaseRoom,
   getGlobalServerCapacity,
+  isTablesAvailable,
   recordLeaderboardEntry,
   fetchLeaderboard,
 } from './lib/supabaseRoom';
@@ -411,11 +412,15 @@ export default function App() {
   }, []);
 
   const getPersistentPlayerId = useCallback(() => {
-    const sess = loadSavedSession();
-    if (sess?.playerId) return sess.playerId;
-    const newId = `p-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    saveSession({ ...(sess || {}), playerId: newId });
-    return newId;
+    try {
+      const tabId = sessionStorage.getItem('doodleblitz_tab_pid');
+      if (tabId) return tabId;
+      const newId = `p-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      sessionStorage.setItem('doodleblitz_tab_pid', newId);
+      return newId;
+    } catch {
+      return `p-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    }
   }, []);
 
   const broadcastSb = useCallback((event, payload) => {
@@ -806,6 +811,7 @@ export default function App() {
     window.history.replaceState({}, '', `/room/${roomRow.code}`);
 
     const loadPlayers = async () => {
+      if (!isTablesAvailable()) return;
       try {
         const { data: rows, error } = await supabase
           .from('room_players')
@@ -890,10 +896,31 @@ export default function App() {
         if (payload.round) setRound(payload.round);
         if (payload.drawerId) setOnlineDrawerId(payload.drawerId);
         if (payload.timeLeft !== undefined) setTimeLeft(payload.timeLeft);
-        if (payload.word !== undefined) setCurrentWord(payload.word);
+        if (payload.chooseTimeLeft !== undefined) setChooseTimeLeft(payload.chooseTimeLeft);
+        if (payload.word !== undefined) {
+          // Guessers see masked word unless it's turn_end or they are the drawer
+          if (payload.drawerId === myId || payload.phase === 'turn_end') {
+            setCurrentWord(payload.word);
+          } else {
+            setCurrentWord(payload.word ? payload.word.replace(/[a-zA-Z0-9]/g, '_') : '');
+          }
+        }
+        if (payload.wordChoices && payload.drawerId === myId) setWordChoices(payload.wordChoices);
         if (payload.revealedIndices) setRevealedIndices(new Set(payload.revealedIndices));
         if (payload.hintsUsed !== undefined) setHintsUsed(payload.hintsUsed);
         if (payload.guessedIds) setGuessedIds(new Set(payload.guessedIds));
+        if (payload.turnPoints) setTurnPoints(payload.turnPoints);
+        if (payload.clearCanvas) canvasRef.current?.clear();
+      })
+      .on('broadcast', { event: 'word_picked' }, ({ payload }) => {
+        // Non-owner drawer picked a word -> owner/everyone starts drawing phase
+        setCurrentWord(payload.drawerId === myId ? payload.word : payload.word.replace(/[a-zA-Z0-9]/g, '_'));
+        setTimeLeft(config.drawTime);
+        setRevealedIndices(new Set());
+        setHintsUsed(0);
+        setGuessedIds(new Set());
+        setTurnPoints({});
+        setPhase('drawing');
       })
       .on('broadcast', { event: 'score_popup' }, ({ payload }) => {
         pushPopup(payload.text);
@@ -1268,9 +1295,11 @@ export default function App() {
   };
 
   const currentDrawer = isOnline
-    ? players.find((p) => p.id === onlineDrawerId) || null
+    ? players.find((p) => p.id === onlineDrawerId) || players[drawerIndex] || null
     : players[drawerIndex] || null;
   const isUserDrawing = Boolean(currentDrawer?.isYou);
+  const isSupabaseHost = Boolean(hasSupabase && sbChannelRef.current && (!wsRef.current || wsRef.current.readyState !== 1));
+  const isRoomHost = !isOnline || (isSupabaseHost && myOnlineId === onlineOwnerId);
 
   // Local AI-bot engine effects (only run when !isOnline)
   const beginTurnWordSelection = useCallback(() => {
@@ -1295,7 +1324,7 @@ export default function App() {
   }, [config]);
 
   const startDrawingWithWord = useCallback((word) => {
-    if (isOnline && wsRef.current?.readyState === 1) {
+    if (wsRef.current?.readyState === 1) {
       wsRef.current.send(JSON.stringify({ type: 'pick_word', word }));
       return;
     }
@@ -1307,16 +1336,52 @@ export default function App() {
     setGuessedIds(new Set());
     setTurnPoints({});
     setPhase('drawing');
-    if (currentDrawer) {
+    if (isSupabaseHost) {
+      broadcastSb('word_picked', { word, drawerId: myOnlineId });
+      const msg = { id: `${Date.now()}`, text: `${currentDrawer?.name || 'Player'} is drawing now!`, type: 'drawing' };
+      addMessage(msg.text, 'drawing');
+      broadcastSb('chat', msg);
+    } else if (currentDrawer) {
       addMessage(`${currentDrawer.name} is drawing now!`, 'drawing');
     }
-  }, [isOnline, config.drawTime, currentDrawer, addMessage]);
+  }, [config.drawTime, currentDrawer, addMessage, isSupabaseHost, broadcastSb, myOnlineId]);
 
   useEffect(() => {
-    if (isOnline || screen !== 'game' || phase !== 'round_intro') return;
-    const t = setTimeout(() => beginTurnWordSelection(), 1500);
+    if (wsRef.current?.readyState === 1 || screen !== 'game' || phase !== 'round_intro') return;
+    if (!isRoomHost) return;
+    const t = setTimeout(() => {
+      canvasRef.current?.clear();
+      setCurrentWord('');
+      setRevealedIndices(new Set());
+      setHintsUsed(0);
+      setGuessedIds(new Set());
+      setTurnPoints({});
+      setRatingGiven(null);
+      const customWords = config.customWordsText.split(',').map((w) => w.trim()).filter(Boolean);
+      const choices = pickRandomWords(config.wordCount, {
+        category: config.category,
+        customWords,
+        customOnly: config.customOnly,
+        exclude: usedWordsRef.current,
+      });
+      setWordChoices(choices);
+      setChooseTimeLeft(15);
+      setPhase('choosing');
+      if (isSupabaseHost) {
+        const dId = players[drawerIndex]?.id || myOnlineId;
+        setOnlineDrawerId(dId);
+        broadcastSb('game_sync', {
+          phase: 'choosing',
+          round,
+          drawerId: dId,
+          wordChoices: choices,
+          chooseTimeLeft: 15,
+          clearCanvas: true,
+        });
+      }
+    }, 1500);
     return () => clearTimeout(t);
-  }, [isOnline, screen, phase, beginTurnWordSelection]);
+  }, [screen, phase, isRoomHost, isSupabaseHost, config, players, drawerIndex, round, myOnlineId, broadcastSb]);
 
   // Strict 15-second word selection countdown timer (auto-picks randomly at 0)
   useEffect(() => {
@@ -1372,9 +1437,13 @@ export default function App() {
   }, [phase, currentWord, addMessage]);
 
   useEffect(() => {
-    if (isOnline || screen !== 'game' || phase !== 'drawing') return;
+    if (wsRef.current?.readyState === 1 || screen !== 'game' || phase !== 'drawing') return;
+    if (!isRoomHost) return;
     if (timeLeft <= 0) {
       finishTurn();
+      if (isSupabaseHost) {
+        broadcastSb('game_sync', { phase: 'turn_end', word: currentWord, turnPoints });
+      }
       return;
     }
 
@@ -1383,6 +1452,8 @@ export default function App() {
       setTimeLeft(next);
       if (next > 0 && next <= 10) sound.tick(true);
 
+      let nextRev = revealedIndices;
+      let nextHints = hintsUsed;
       if (config.maxHints > 0 && currentWord) {
         const elapsed = config.drawTime - next;
         const interval = Math.floor(config.drawTime / (config.maxHints + 1));
@@ -1395,16 +1466,25 @@ export default function App() {
           }
           if (unrevealed.length > 1) {
             const pickIdx = unrevealed[Math.floor(Math.random() * unrevealed.length)];
-            setRevealedIndices((prev) => new Set(prev).add(pickIdx));
-            setHintsUsed((h) => h + 1);
+            nextRev = new Set(revealedIndices).add(pickIdx);
+            nextHints = hintsUsed + 1;
+            setRevealedIndices(nextRev);
+            setHintsUsed(nextHints);
             sound.hint();
           }
         }
       }
+      if (isSupabaseHost) {
+        broadcastSb('game_sync', {
+          timeLeft: next,
+          revealedIndices: Array.from(nextRev),
+          hintsUsed: nextHints,
+        });
+      }
     }, 1000);
 
     return () => clearTimeout(t);
-  }, [isOnline, screen, phase, timeLeft, config.drawTime, config.maxHints, currentWord, hintsUsed, revealedIndices, finishTurn]);
+  }, [screen, phase, isRoomHost, isSupabaseHost, timeLeft, config.drawTime, config.maxHints, currentWord, hintsUsed, revealedIndices, finishTurn, broadcastSb, turnPoints]);
 
   const handlePlayerCorrectGuess = useCallback((playerId) => {
     if (guessedIds.has(playerId) || phase !== 'drawing') return;
@@ -1466,24 +1546,61 @@ export default function App() {
   });
 
   useEffect(() => {
-    if (isOnline || screen !== 'game' || phase !== 'turn_end') return;
+    if (wsRef.current?.readyState === 1 || screen !== 'game' || phase !== 'turn_end') return;
+    if (!isRoomHost) return;
     const t = setTimeout(() => {
       const nextDrawer = drawerIndex + 1;
       if (nextDrawer < players.length) {
         setDrawerIndex(nextDrawer);
-        beginTurnWordSelection();
+        canvasRef.current?.clear();
+        setCurrentWord('');
+        setRevealedIndices(new Set());
+        setHintsUsed(0);
+        setGuessedIds(new Set());
+        setTurnPoints({});
+        const customWords = config.customWordsText.split(',').map((w) => w.trim()).filter(Boolean);
+        const choices = pickRandomWords(config.wordCount, {
+          category: config.category,
+          customWords,
+          customOnly: config.customOnly,
+          exclude: usedWordsRef.current,
+        });
+        setWordChoices(choices);
+        setChooseTimeLeft(15);
+        setPhase('choosing');
+        if (isSupabaseHost) {
+          const dId = players[nextDrawer]?.id;
+          setOnlineDrawerId(dId);
+          broadcastSb('game_sync', {
+            phase: 'choosing',
+            round,
+            drawerId: dId,
+            wordChoices: choices,
+            chooseTimeLeft: 15,
+            clearCanvas: true,
+          });
+        }
       } else if (round < config.rounds) {
-        setRound((r) => r + 1);
+        const nextR = round + 1;
+        setRound(nextR);
         setDrawerIndex(0);
         setPhase('round_intro');
+        if (isSupabaseHost) {
+          const dId = players[0]?.id;
+          setOnlineDrawerId(dId);
+          broadcastSb('game_sync', { phase: 'round_intro', round: nextR, drawerId: dId, clearCanvas: true });
+        }
       } else {
         setPhase('game_over');
         sound.victory();
         confetti({ particleCount: 110, spread: 75, origin: { y: 0.6 } });
+        if (isSupabaseHost) {
+          broadcastSb('game_sync', { phase: 'game_over' });
+        }
       }
     }, 3200);
     return () => clearTimeout(t);
-  }, [isOnline, screen, phase, drawerIndex, players.length, round, config.rounds, beginTurnWordSelection]);
+  }, [screen, phase, isRoomHost, isSupabaseHost, drawerIndex, players, round, config, broadcastSb]);
 
   const handleGuessSubmit = async (e) => {
     e.preventDefault();

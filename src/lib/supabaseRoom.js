@@ -5,6 +5,10 @@ export const MAX_SERVER_PLAYERS = 100;
 // Cached check so we don't spam 404 REST requests if SQL schema hasn't been run yet
 let tablesAvailable = null; // null = unknown, true = ready, false = use Realtime Presence only
 
+export function isTablesAvailable() {
+  return tablesAvailable !== false;
+}
+
 function handleTableError(error) {
   if (!error) return false;
   if (
@@ -320,24 +324,26 @@ export async function findOpenPublicRoom() {
 
 export async function leaveSupabaseRoom({ roomCode, playerId }) {
   if (!supabase || !roomCode || !playerId) return;
-  try {
-    await supabase
-      .from('room_players')
-      .delete()
-      .eq('room_code', roomCode)
-      .eq('player_id', playerId);
+  if (tablesAvailable !== false) {
+    try {
+      await supabase
+        .from('room_players')
+        .delete()
+        .eq('room_code', roomCode)
+        .eq('player_id', playerId);
 
-    const { data: remaining } = await supabase
-      .from('room_players')
-      .select('player_id')
-      .eq('room_code', roomCode)
-      .eq('disconnected', false);
+      const { data: remaining } = await supabase
+        .from('room_players')
+        .select('player_id')
+        .eq('room_code', roomCode)
+        .eq('disconnected', false);
 
-    if (!remaining || remaining.length === 0) {
-      await supabase.from('rooms').delete().eq('code', roomCode);
+      if (!remaining || remaining.length === 0) {
+        await supabase.from('rooms').delete().eq('code', roomCode);
+      }
+    } catch {
+      // ignore
     }
-  } catch {
-    // ignore
   }
   localPresenceRooms.delete(roomCode);
   presenceChannel?.untrack();

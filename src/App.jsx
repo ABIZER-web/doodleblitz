@@ -355,7 +355,6 @@ export default function App() {
   // PWA install prompt & Fullscreen listener
   useEffect(() => {
     const handler = (e) => {
-      e.preventDefault();
       setInstallPrompt(e);
     };
     const onFsChange = () => {

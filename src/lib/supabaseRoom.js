@@ -3,7 +3,11 @@ import { supabase } from './supabase';
 export const MAX_SERVER_PLAYERS = 100;
 
 // Cached check so we don't spam 404 REST requests if SQL schema hasn't been run yet
-let tablesAvailable = null; // null = unknown, true = ready, false = use Realtime Presence only
+let tablesAvailable =
+  typeof sessionStorage !== 'undefined' && sessionStorage.getItem('doodleblitz_sb_tables_missing') === '1'
+    ? false
+    : null; // null = unknown, true = ready, false = use Realtime Presence only
+let probePromise = null;
 
 export function isTablesAvailable() {
   return tablesAvailable !== false;
@@ -17,9 +21,34 @@ function handleTableError(error) {
     (error.message && error.message.includes('Could not find the table'))
   ) {
     tablesAvailable = false;
+    try {
+      sessionStorage.setItem('doodleblitz_sb_tables_missing', '1');
+    } catch {
+      // ignore
+    }
     return true;
   }
   return false;
+}
+
+async function ensureTablesChecked() {
+  if (!supabase) return false;
+  if (tablesAvailable !== null) return tablesAvailable;
+  if (!probePromise) {
+    probePromise = supabase
+      .from('rooms')
+      .select('code', { count: 'exact', head: true })
+      .then(({ error }) => {
+        if (error) {
+          handleTableError(error);
+          return false;
+        }
+        tablesAvailable = true;
+        return true;
+      })
+      .catch(() => false);
+  }
+  return probePromise;
 }
 
 // In-memory Realtime Presence registry fallback when SQL tables aren't provisioned yet
@@ -62,7 +91,7 @@ function ensurePresenceRegistry(onUpdate) {
 
 export async function getGlobalServerCapacity() {
   if (!supabase) return { activePlayers: 0, maxCapacity: MAX_SERVER_PLAYERS, estWaitSec: 30 };
-  if (tablesAvailable !== false) {
+  if (await ensureTablesChecked()) {
     try {
       const { count, error } = await supabase
         .from('room_players')
@@ -106,7 +135,7 @@ export async function getGlobalServerCapacity() {
 
 export async function fetchLiveRooms() {
   if (!supabase) return [];
-  if (tablesAvailable !== false) {
+  if (await ensureTablesChecked()) {
     try {
       const { data: rooms, error } = await supabase
         .from('rooms')
@@ -197,7 +226,7 @@ export async function createSupabaseRoom({ isPrivate, code, roomName, profile, c
     drawer_id: playerId,
   };
 
-  if (tablesAvailable !== false) {
+  if (await ensureTablesChecked()) {
     try {
       const { error: roomErr } = await supabase.from('rooms').insert(roomRow);
       if (roomErr) {
@@ -258,7 +287,7 @@ export async function joinSupabaseRoom({ code, targetRoomId, profile, playerId }
     }
   }
 
-  if (tablesAvailable !== false) {
+  if (await ensureTablesChecked()) {
     try {
       const { data: room, error: roomErr } = await supabase
         .from('rooms')

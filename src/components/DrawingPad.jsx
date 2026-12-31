@@ -133,6 +133,8 @@ export const DrawingPad = forwardRef(function DrawingPad(
   onClearCanvasRef.current = onClearCanvas;
 
   const [color, setColor] = useState('#000000');
+  const [isRainbow, setIsRainbow] = useState(false);
+  const rainbowHueRef = useRef(0);
   const [brushSize, setBrushSize] = useState(9);
   const [tool, setTool] = useState('brush'); // brush | marker | fill | eraser
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -273,9 +275,16 @@ export const DrawingPad = forwardRef(function DrawingPad(
     };
   };
 
-  const applyContextStyle = (ctx) => {
+  const getActiveColor = () => {
+    if (!isRainbow) return color;
+    rainbowHueRef.current = (rainbowHueRef.current + 6) % 360;
+    return `hsl(${rainbowHueRef.current}, 95%, 52%)`;
+  };
+
+  const applyContextStyle = (ctx, overrideColor = null) => {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    const strokeCol = overrideColor || getActiveColor();
     if (tool === 'eraser') {
       ctx.globalAlpha = 1;
       ctx.strokeStyle = '#ffffff';
@@ -283,15 +292,16 @@ export const DrawingPad = forwardRef(function DrawingPad(
       ctx.lineWidth = brushSize * 1.35;
     } else if (tool === 'marker') {
       ctx.globalAlpha = 0.35;
-      ctx.strokeStyle = color;
-      ctx.fillStyle = color;
+      ctx.strokeStyle = strokeCol;
+      ctx.fillStyle = strokeCol;
       ctx.lineWidth = brushSize * 1.5;
     } else {
       ctx.globalAlpha = 1;
-      ctx.strokeStyle = color;
-      ctx.fillStyle = color;
+      ctx.strokeStyle = strokeCol;
+      ctx.fillStyle = strokeCol;
       ctx.lineWidth = brushSize;
     }
+    return strokeCol;
   };
 
   const onPointerDown = (e) => {
@@ -305,9 +315,10 @@ export const DrawingPad = forwardRef(function DrawingPad(
     const pt = getCoords(e);
 
     if (tool === 'fill') {
-      floodFillCanvas(ctx, pt.x, pt.y, color);
+      const fillHex = isRainbow ? '#f43f5e' : color;
+      floodFillCanvas(ctx, pt.x, pt.y, fillHex);
       pushSnapshot();
-      onFill?.(pt.x, pt.y, color);
+      onFill?.(pt.x, pt.y, fillHex);
       return;
     }
 
@@ -368,7 +379,7 @@ export const DrawingPad = forwardRef(function DrawingPad(
     if (finalPts.length > 0 && onStroke) {
       onStroke(
         finalPts,
-        tool === 'eraser' ? '#ffffff' : color,
+        tool === 'eraser' ? '#ffffff' : isRainbow ? `hsl(${rainbowHueRef.current}, 95%, 52%)` : color,
         tool === 'eraser' ? brushSize * 1.35 : tool === 'marker' ? brushSize * 1.5 : brushSize
       );
     }
@@ -438,6 +449,7 @@ export const DrawingPad = forwardRef(function DrawingPad(
                     style={{ backgroundColor: c }}
                     onClick={() => {
                       setColor(c);
+                      setIsRainbow(false);
                       if (tool === 'eraser') setTool('brush');
                       setPaletteOpen(false);
                     }}
@@ -445,17 +457,32 @@ export const DrawingPad = forwardRef(function DrawingPad(
                   />
                 ))}
               </div>
-              <label className="db-custom-color-label">
-                <Palette size={14} /> Custom:
-                <input
-                  type="color"
-                  value={color}
-                  onChange={(e) => {
-                    setColor(e.target.value);
+              <div className="db-custom-row">
+                <label className="db-custom-color-label">
+                  <Palette size={14} /> Custom:
+                  <input
+                    type="color"
+                    value={color}
+                    onChange={(e) => {
+                      setColor(e.target.value);
+                      setIsRainbow(false);
+                      if (tool === 'eraser') setTool('brush');
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className={`db-rainbow-btn ${isRainbow ? 'active' : ''}`}
+                  onClick={() => {
+                    setIsRainbow(true);
                     if (tool === 'eraser') setTool('brush');
+                    setPaletteOpen(false);
                   }}
-                />
-              </label>
+                  title="Rainbow Brush"
+                >
+                  🌈 Rainbow
+                </button>
+              </div>
             </div>
           )}
 
@@ -495,7 +522,11 @@ export const DrawingPad = forwardRef(function DrawingPad(
                 setSizeOpen(false);
               }}
               title="Color Palette"
-              style={{ backgroundColor: color }}
+              style={{
+                background: isRainbow
+                  ? 'conic-gradient(#ef4444, #f97316, #facc15, #22c55e, #3b82f6, #a855f7, #ef4444)'
+                  : color,
+              }}
             />
 
             <button

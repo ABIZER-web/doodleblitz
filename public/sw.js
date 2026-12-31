@@ -1,8 +1,9 @@
-const CACHE_NAME = 'doodleblitz-v3';
+const CACHE_NAME = 'doodleblitz-v4';
 const ASSETS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
+  '/logo.jpg',
   '/icon.svg',
   '/icon-192.png',
   '/icon-512.png'

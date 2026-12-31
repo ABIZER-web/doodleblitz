@@ -1423,6 +1423,7 @@ export default function App() {
               <span /><span /><span />
             </div>
             <p className="db-loading-text">{loadingText}</p>
+            <span className="db-loading-sub">Think Quick. Draw Quicker.</span>
           </div>
         </div>
       )}
@@ -1465,7 +1466,7 @@ export default function App() {
           <header className="db-home-hero">
             <Logo size="lg" />
             <p className="db-home-tagline">
-              Public Online &amp; Private Rooms • <strong>{ALL_WORDS.length.toLocaleString()}+</strong> words
+              Draw Fast. Guess Faster. • <strong>{ALL_WORDS.length.toLocaleString()}+</strong> words
             </p>
             <div className="db-hero-avatars">
               {BOT_PROFILES.map((b) => (

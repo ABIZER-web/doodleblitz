@@ -153,6 +153,31 @@ body,
   animation: dbFloat 3s ease-in-out infinite;
 }
 
+.db-logo-hero-img {
+  width: clamp(135px, 26vw, 175px);
+  height: clamp(135px, 26vw, 175px);
+  border-radius: 28px;
+  object-fit: cover;
+  border: 3px solid rgba(147, 197, 253, 0.35);
+  box-shadow: 0 14px 36px rgba(2, 8, 28, 0.55);
+  animation: dbFloat 3s ease-in-out infinite;
+}
+
+.db-logo-mini-img {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  object-fit: cover;
+  border: 1.5px solid rgba(147, 197, 253, 0.4);
+}
+
+.db-loading-sub {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #fde047;
+  letter-spacing: 0.4px;
+}
+
 .db-logo-text {
   font-family: 'Fredoka', 'Nunito', sans-serif;
   font-weight: 700;

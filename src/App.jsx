@@ -261,9 +261,14 @@ export default function App() {
   const [players, setPlayers] = useState([]);
   const [round, setRound] = useState(1);
   const [drawerIndex, setDrawerIndex] = useState(0);
-  const [phase, setPhase] = useState('round_intro'); // 'lobby' | 'round_intro' | 'choosing' | 'drawing' | 'turn_end' | 'game_over'
+  const [phase, setPhase] = useState('round_intro'); // 'lobby' | 'waiting' | 'round_intro' | 'choosing' | 'drawing' | 'turn_end' | 'game_over'
+  const phaseRef = useRef(phase);
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
   const [wordChoices, setWordChoices] = useState([]);
   const [currentWord, setCurrentWord] = useState('');
+  const actualWordRef = useRef('');
   const [timeLeft, setTimeLeft] = useState(80);
   const [chooseTimeLeft, setChooseTimeLeft] = useState(15);
   const [revealedIndices, setRevealedIndices] = useState(() => new Set());
@@ -861,11 +866,14 @@ export default function App() {
         });
       });
       if (list.length > 0) {
-        setPlayers((prev) => (prev.length > list.length ? prev : list));
-        if (roomRow.phase === 'waiting' && list.length >= 2 && roomRow.owner_id === myId) {
-          broadcastSb('game_sync', { phase: 'round_intro', round: 1, drawerId: myId });
-          setPhase('round_intro');
-        }
+        const ownerEntry = list.find((p) => p.isOwner) || list[0];
+        if (ownerEntry) setOnlineOwnerId(ownerEntry.id);
+        setPlayers((prev) => {
+          const scoreMap = new Map(prev.map((p) => [p.id, p.score || 0]));
+          return list
+            .map((p) => ({ ...p, score: Math.max(p.score || 0, scoreMap.get(p.id) || 0) }))
+            .sort((a, b) => b.score - a.score);
+        });
       }
     })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'room_players', filter: `room_code=eq.${roomRow.code}` }, loadPlayers)
@@ -898,6 +906,7 @@ export default function App() {
         if (payload.timeLeft !== undefined) setTimeLeft(payload.timeLeft);
         if (payload.chooseTimeLeft !== undefined) setChooseTimeLeft(payload.chooseTimeLeft);
         if (payload.word !== undefined) {
+          actualWordRef.current = payload.word || '';
           // Guessers see masked word unless it's turn_end or they are the drawer
           if (payload.drawerId === myId || payload.phase === 'turn_end') {
             setCurrentWord(payload.word);
@@ -914,6 +923,7 @@ export default function App() {
       })
       .on('broadcast', { event: 'word_picked' }, ({ payload }) => {
         // Non-owner drawer picked a word -> owner/everyone starts drawing phase
+        actualWordRef.current = payload.word || '';
         setCurrentWord(payload.drawerId === myId ? payload.word : payload.word.replace(/[a-zA-Z0-9]/g, '_'));
         setTimeLeft(config.drawTime);
         setRevealedIndices(new Set());
@@ -921,6 +931,19 @@ export default function App() {
         setGuessedIds(new Set());
         setTurnPoints({});
         setPhase('drawing');
+      })
+      .on('broadcast', { event: 'player_scored' }, ({ payload }) => {
+        if (payload.playerId) {
+          setGuessedIds((prev) => new Set(prev).add(payload.playerId));
+          setPlayers((prev) =>
+            prev
+              .map((p) => (p.id === payload.playerId ? { ...p, score: Math.max(p.score || 0, payload.score || 0) } : p))
+              .sort((a, b) => (b.score || 0) - (a.score || 0))
+          );
+          if (payload.pts) {
+            setTurnPoints((prev) => ({ ...prev, [payload.playerId]: (prev[payload.playerId] || 0) + payload.pts }));
+          }
+        }
       })
       .on('broadcast', { event: 'score_popup' }, ({ payload }) => {
         pushPopup(payload.text);
@@ -1329,6 +1352,7 @@ export default function App() {
       return;
     }
     usedWordsRef.current.add(word);
+    actualWordRef.current = word;
     setCurrentWord(word);
     setTimeLeft(config.drawTime);
     setRevealedIndices(new Set());
@@ -1345,6 +1369,20 @@ export default function App() {
       addMessage(`${currentDrawer.name} is drawing now!`, 'drawing');
     }
   }, [config.drawTime, currentDrawer, addMessage, isSupabaseHost, broadcastSb, myOnlineId]);
+
+  // Auto-start game when >= 2 players join a waiting Supabase room
+  useEffect(() => {
+    if (!isSupabaseHost || !isRoomHost || screen !== 'game' || phase !== 'waiting') return;
+    if (players.length < 2) return;
+    const t = setTimeout(() => {
+      const dId = players[0]?.id || myOnlineId;
+      setOnlineDrawerId(dId);
+      setRound(1);
+      setPhase('round_intro');
+      broadcastSb('game_sync', { phase: 'round_intro', round: 1, drawerId: dId });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [isSupabaseHost, isRoomHost, screen, phase, players, myOnlineId, broadcastSb]);
 
   useEffect(() => {
     if (wsRef.current?.readyState === 1 || screen !== 'game' || phase !== 'round_intro') return;
@@ -1610,19 +1648,28 @@ export default function App() {
 
     if (hasSupabase && sbChannelRef.current) {
       const you = players.find((p) => p.isYou);
-      if (phase === 'drawing' && !isUserDrawing && !guessedIds.has(myOnlineId) && currentWord) {
+      if (phase === 'drawing' && !isUserDrawing && !guessedIds.has(myOnlineId) && (actualWordRef.current || currentWord)) {
         const cleanGuess = raw.toLowerCase();
-        const target = currentWord.toLowerCase();
+        const target = (actualWordRef.current || currentWord).toLowerCase();
         if (cleanGuess === target) {
           const mult = GAME_MODES[config.modeId]?.scoreMultiplier || 1;
           const pts = Math.round((80 + (timeLeft / Math.max(1, config.drawTime)) * 220) * mult);
           const newScore = (you?.score || 0) + pts;
           setGuessedIds((prev) => new Set(prev).add(myOnlineId));
-          await supabase
-            .from('room_players')
-            .update({ score: newScore, updated_at: new Date().toISOString() })
-            .eq('room_code', roomCode)
-            .eq('player_id', myOnlineId);
+          setTurnPoints((prev) => ({ ...prev, [myOnlineId]: (prev[myOnlineId] || 0) + pts }));
+          setPlayers((prev) =>
+            prev
+              .map((p) => (p.id === myOnlineId ? { ...p, score: newScore } : p))
+              .sort((a, b) => (b.score || 0) - (a.score || 0))
+          );
+          if (isTablesAvailable()) {
+            await supabase
+              .from('room_players')
+              .update({ score: newScore, updated_at: new Date().toISOString() })
+              .eq('room_code', roomCode)
+              .eq('player_id', myOnlineId);
+          }
+          broadcastSb('player_scored', { playerId: myOnlineId, score: newScore, pts });
           const msg = { id: `${Date.now()}`, text: `${you?.name || 'Player'} guessed the word!`, type: 'correct' };
           addMessage(msg.text, 'correct');
           broadcastSb('chat', msg);

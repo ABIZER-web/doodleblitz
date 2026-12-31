@@ -24,6 +24,8 @@ function handleTableError(error) {
 
 // In-memory Realtime Presence registry fallback when SQL tables aren't provisioned yet
 let presenceChannel = null;
+let presenceSubscribed = false;
+let pendingTrackSummary = null;
 const localPresenceRooms = new Map(); // code -> room summary
 
 function ensurePresenceRegistry(onUpdate) {
@@ -38,14 +40,22 @@ function ensurePresenceRegistry(onUpdate) {
         localPresenceRooms.clear();
         Object.values(state).forEach((entries) => {
           entries.forEach((entry) => {
-            if (entry?.code) {
-              localPresenceRooms.set(entry.code, entry);
+            const key = entry?.realCode || entry?.code;
+            if (key) {
+              localPresenceRooms.set(key, entry);
             }
           });
         });
         if (onUpdate) onUpdate(Array.from(localPresenceRooms.values()));
       })
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          presenceSubscribed = true;
+          if (pendingTrackSummary) {
+            presenceChannel.track(pendingTrackSummary);
+          }
+        }
+      });
   }
   return () => {};
 }
@@ -218,15 +228,22 @@ export async function createSupabaseRoom({ isPrivate, code, roomName, profile, c
     id: isPrivate ? `priv-${code}` : code,
     name: roomRow.name,
     isPrivate: Boolean(isPrivate),
+    ownerId: playerId,
     playerCount: 1,
     maxPlayers: roomRow.max_players,
     modeId: roomRow.mode_id,
+    drawTime: roomRow.draw_time,
+    maxHints: roomRow.max_hints,
+    category: roomRow.category,
     round: 1,
     totalRounds: roomRow.rounds,
     phase: roomRow.phase,
   };
   localPresenceRooms.set(code, summary);
-  presenceChannel?.track(summary);
+  pendingTrackSummary = summary;
+  if (presenceSubscribed) {
+    presenceChannel?.track(summary);
+  }
   return { room: roomRow, realtimeOnly: true };
 }
 
@@ -292,6 +309,10 @@ export async function joinSupabaseRoom({ code, targetRoomId, profile, playerId }
   }
 
   // Realtime Presence fallback
+  ensurePresenceRegistry();
+  if (!localPresenceRooms.has(clean) && !presenceSubscribed) {
+    await new Promise((r) => setTimeout(r, 800));
+  }
   const pRoom = localPresenceRooms.get(clean);
   if (pRoom) {
     return {
@@ -299,15 +320,36 @@ export async function joinSupabaseRoom({ code, targetRoomId, profile, playerId }
         code: clean,
         name: pRoom.name,
         is_private: pRoom.isPrivate,
-        owner_id: clean,
+        owner_id: pRoom.ownerId || null,
         max_players: pRoom.maxPlayers,
         mode_id: pRoom.modeId,
-        draw_time: 80,
-        rounds: pRoom.totalRounds,
-        max_hints: 2,
-        category: 'All Categories',
+        draw_time: pRoom.drawTime || 80,
+        rounds: pRoom.totalRounds || 3,
+        max_hints: pRoom.maxHints ?? 2,
+        category: pRoom.category || 'All Categories',
         phase: pRoom.phase || 'waiting',
         round: pRoom.round || 1,
+      },
+      realtimeOnly: true,
+    };
+  }
+
+  // Allow direct URL /room/CODE join over Supabase Realtime even if global registry hasn't synced yet
+  if (clean.length >= 4 && !targetRoomId) {
+    return {
+      room: {
+        code: clean,
+        name: `Room #${clean}`,
+        is_private: false,
+        owner_id: null,
+        max_players: 30,
+        mode_id: 'classic',
+        draw_time: 80,
+        rounds: 3,
+        max_hints: 2,
+        category: 'All Categories',
+        phase: 'waiting',
+        round: 1,
       },
       realtimeOnly: true,
     };

@@ -46,6 +46,13 @@ import {
 } from './data/words';
 import { getBotDrawingSteps } from './utils/botDrawings';
 import { sound } from './utils/sound';
+import { supabase, hasSupabase } from './lib/supabase';
+import {
+  subscribeRoomsList,
+  createSupabaseRoom,
+  joinSupabaseRoom,
+  findOpenPublicRoom,
+} from './lib/supabaseRoom';
 
 const BOT_RANDOM_GUESSES = [
   'apple', 'house', 'dog', 'cat', 'car', 'tree', 'sun', 'star', 'book', 'phone',
@@ -157,6 +164,7 @@ export default function App() {
 
   const canvasRef = useRef(null);
   const wsRef = useRef(null);
+  const sbChannelRef = useRef(null);
   const usedWordsRef = useRef(new Set());
   const chatEndRef = useRef(null);
   const screenRef = useRef(screen);
@@ -236,8 +244,39 @@ export default function App() {
     setScreen(nextScreen);
   }, []);
 
+  const getPersistentPlayerId = useCallback(() => {
+    const sess = loadSavedSession();
+    if (sess?.playerId) return sess.playerId;
+    const newId = `p-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    saveSession({ ...(sess || {}), playerId: newId });
+    return newId;
+  }, []);
+
+  const broadcastSb = useCallback((event, payload) => {
+    if (sbChannelRef.current) {
+      sbChannelRef.current.send({ type: 'broadcast', event, payload });
+    }
+  }, []);
+
+  const closeSbChannel = useCallback((markDisconnected = false, codeToLeave = null) => {
+    if (markDisconnected && supabase && codeToLeave) {
+      const pid = getPersistentPlayerId();
+      supabase
+        .from('room_players')
+        .update({ disconnected: true, updated_at: new Date().toISOString() })
+        .eq('room_code', codeToLeave)
+        .eq('player_id', pid)
+        .then(() => {});
+    }
+    if (sbChannelRef.current && supabase) {
+      supabase.removeChannel(sbChannelRef.current);
+      sbChannelRef.current = null;
+    }
+  }, [getPersistentPlayerId]);
+
   const closeWs = useCallback((sendLeave = false) => {
     intentionalLeaveRef.current = true;
+    closeSbChannel(sendLeave, roomCode);
     if (wsRef.current) {
       if (sendLeave && wsRef.current.readyState === 1) {
         wsRef.current.send(JSON.stringify({ type: 'leave_room' }));
@@ -246,7 +285,7 @@ export default function App() {
       wsRef.current = null;
     }
     setIsOnline(false);
-  }, []);
+  }, [closeSbChannel, roomCode]);
 
   const confirmLeaveToHome = () => {
     closeWs(true);
@@ -496,9 +535,123 @@ export default function App() {
     return () => clearInterval(tick);
   }, [screen, isOnline, networkState, connectWsAndSend, getProfilePayload]);
 
-  // Fetch live rooms list when on Home screen
+  // Subscribe to Supabase Realtime channel for a room
+  const connectSupabaseRoom = useCallback((roomRow, myId) => {
+    if (!supabase) return;
+    closeSbChannel(false);
+    intentionalLeaveRef.current = false;
+    setIsOnline(true);
+    setNetworkState('online');
+    setRoomCode(roomRow.code);
+    setMyOnlineId(myId);
+    setOnlineOwnerId(roomRow.owner_id);
+    setOnlineDrawerId(roomRow.drawer_id || roomRow.owner_id);
+    setRound(roomRow.round || 1);
+    setPhase(roomRow.phase || 'lobby');
+    setConfig((prev) => ({
+      ...prev,
+      modeId: roomRow.mode_id || prev.modeId,
+      drawTime: roomRow.draw_time || prev.drawTime,
+      rounds: roomRow.rounds || prev.rounds,
+      maxHints: roomRow.max_hints ?? prev.maxHints,
+      maxPlayers: roomRow.max_players || prev.maxPlayers,
+      category: roomRow.category || prev.category,
+    }));
+
+    const sess = { roomCode: roomRow.code, playerId: myId, score: 0, name: playerName };
+    saveSession(sess);
+    setSavedSession(sess);
+    window.history.replaceState({}, '', `/room/${roomRow.code}`);
+
+    const loadPlayers = async () => {
+      const { data: rows } = await supabase
+        .from('room_players')
+        .select('*')
+        .eq('room_code', roomRow.code)
+        .order('score', { ascending: false });
+      if (rows) {
+        setPlayers(
+          rows.map((r) => ({
+            id: r.player_id,
+            name: r.name,
+            color: r.avatar?.color || '#2dd4bf',
+            eyes: r.avatar?.eyes || 'happy',
+            mouth: r.avatar?.mouth || 'smile',
+            hat: r.avatar?.hat || 'none',
+            score: r.score,
+            isOwner: r.is_owner,
+            disconnected: r.disconnected,
+            kickVotes: (r.kick_votes || []).length,
+            isYou: r.player_id === myId,
+            isBot: false,
+          }))
+        );
+      }
+    };
+    loadPlayers();
+
+    const ch = supabase.channel(`room:${roomRow.code}`, {
+      config: { broadcast: { self: false } },
+    });
+
+    ch.on('postgres_changes', { event: '*', schema: 'public', table: 'room_players', filter: `room_code=eq.${roomRow.code}` }, loadPlayers)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rooms', filter: `code=eq.${roomRow.code}` }, ({ new: nr }) => {
+        if (!nr) return;
+        setRound(nr.round);
+        setPhase(nr.phase);
+        setOnlineOwnerId(nr.owner_id);
+        setOnlineDrawerId(nr.drawer_id);
+        if (nr.phase !== 'lobby') navigateTo('game');
+      })
+      .on('broadcast', { event: 'draw_stroke' }, ({ payload }) => {
+        canvasRef.current?.drawStroke(payload.pts, payload.color, payload.size);
+      })
+      .on('broadcast', { event: 'fill_at' }, ({ payload }) => {
+        canvasRef.current?.fillAt(payload.x, payload.y, payload.color);
+      })
+      .on('broadcast', { event: 'clear_canvas' }, () => {
+        canvasRef.current?.clear();
+      })
+      .on('broadcast', { event: 'chat' }, ({ payload }) => {
+        setMessages((prev) => [...prev.slice(-80), payload]);
+        if (payload.type === 'correct') sound.correct();
+        if (payload.type === 'close') sound.close();
+      })
+      .on('broadcast', { event: 'game_sync' }, ({ payload }) => {
+        if (payload.phase) setPhase(payload.phase);
+        if (payload.round) setRound(payload.round);
+        if (payload.drawerId) setOnlineDrawerId(payload.drawerId);
+        if (payload.timeLeft !== undefined) setTimeLeft(payload.timeLeft);
+        if (payload.word !== undefined) setCurrentWord(payload.word);
+        if (payload.revealedIndices) setRevealedIndices(new Set(payload.revealedIndices));
+        if (payload.hintsUsed !== undefined) setHintsUsed(payload.hintsUsed);
+        if (payload.guessedIds) setGuessedIds(new Set(payload.guessedIds));
+      })
+      .on('broadcast', { event: 'score_popup' }, ({ payload }) => {
+        pushPopup(payload.text);
+      })
+      .on('broadcast', { event: 'kicked' }, ({ payload }) => {
+        if (payload.targetId === myId) {
+          saveSession(null);
+          setSavedSession(null);
+          closeSbChannel(false);
+          setScreen('home');
+          window.history.replaceState({}, '', '/');
+          pushPopup('You were kicked from the room by majority vote.');
+        }
+      })
+      .subscribe();
+
+    sbChannelRef.current = ch;
+    navigateTo(roomRow.phase === 'lobby' ? 'lobby' : 'game');
+  }, [closeSbChannel, navigateTo, playerName, pushPopup]);
+
+  // Fetch live rooms list when on Home screen (Supabase or WebSocket)
   useEffect(() => {
     if (screen !== 'home') return;
+    if (hasSupabase) {
+      return subscribeRoomsList(setLiveRooms);
+    }
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${proto}//${window.location.host}/ws`;
     let ws;
@@ -617,8 +770,26 @@ export default function App() {
     navigateTo('game');
   }, [playerName, avatar, config, customRoomCode, navigateTo]);
 
-  // Public Online Play (auto-matches online players, falls back to local bots if server unreachable)
-  const handlePlayPublic = () => {
+  // Public Online Play (Supabase -> WebSocket -> Local Bot fallback)
+  const handlePlayPublic = async () => {
+    if (hasSupabase) {
+      const pid = getPersistentPlayerId();
+      const profile = getProfilePayload();
+      const open = await findOpenPublicRoom();
+      if (open?.code) {
+        const res = await joinSupabaseRoom({ code: open.code, profile, playerId: pid });
+        if (res.room) {
+          connectSupabaseRoom(res.room, pid);
+          return;
+        }
+      }
+      const code = makeRandomCode();
+      const res = await createSupabaseRoom({ isPrivate: false, code, profile, config, playerId: pid });
+      if (res.room) {
+        connectSupabaseRoom(res.room, pid);
+        return;
+      }
+    }
     connectWsAndSend(
       {
         type: 'join_public',
@@ -630,11 +801,25 @@ export default function App() {
   };
 
   // Create Public or Private Room
-  const handleOpenPrivateLobby = (isPriv = true) => {
+  const handleOpenPrivateLobby = async (isPriv = true) => {
     setLobbyIsPrivate(isPriv);
     const code = makeRandomCode();
     setCustomRoomCode(code);
     setRoomCode(code);
+    if (hasSupabase) {
+      const pid = getPersistentPlayerId();
+      const res = await createSupabaseRoom({
+        isPrivate: isPriv,
+        code,
+        profile: getProfilePayload(),
+        config,
+        playerId: pid,
+      });
+      if (res.room) {
+        connectSupabaseRoom(res.room, pid);
+        return;
+      }
+    }
     connectWsAndSend(
       {
         type: 'create_room',
@@ -651,10 +836,23 @@ export default function App() {
   };
 
   // Join by Room Code (or from Rooms tab)
-  const handleJoinByCode = (e, overrideCode = null, targetRoomId = null) => {
+  const handleJoinByCode = async (e, overrideCode = null, targetRoomId = null) => {
     e?.preventDefault();
     const code = (overrideCode ?? joinCodeInput).trim().toUpperCase();
     if (!code) return;
+    if (hasSupabase) {
+      const pid = getPersistentPlayerId();
+      const res = await joinSupabaseRoom({ code, targetRoomId, profile: getProfilePayload(), playerId: pid });
+      if (res.error) {
+        setRoomError(res.error);
+        pushPopup(res.error);
+        return;
+      }
+      if (res.room) {
+        connectSupabaseRoom(res.room, pid);
+        return;
+      }
+    }
     const sess = loadSavedSession();
     connectWsAndSend(
       {
@@ -691,7 +889,27 @@ export default function App() {
     }
   };
 
-  const handleStartFromLobby = () => {
+  const handleStartFromLobby = async () => {
+    if (hasSupabase && sbChannelRef.current && supabase) {
+      await supabase
+        .from('rooms')
+        .update({
+          phase: 'round_intro',
+          round: 1,
+          mode_id: config.modeId,
+          draw_time: config.drawTime,
+          rounds: config.rounds,
+          max_hints: config.maxHints,
+          max_players: config.maxPlayers,
+          category: config.category,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('code', roomCode);
+      broadcastSb('game_sync', { phase: 'round_intro', round: 1, drawerId: myOnlineId });
+      setPhase('round_intro');
+      navigateTo('game');
+      return;
+    }
     if (isOnline && wsRef.current?.readyState === 1) {
       wsRef.current.send(JSON.stringify({
         type: 'start_private',
@@ -904,11 +1122,48 @@ export default function App() {
     return () => clearTimeout(t);
   }, [isOnline, screen, phase, drawerIndex, players.length, round, config.rounds, beginTurnWordSelection]);
 
-  const handleGuessSubmit = (e) => {
+  const handleGuessSubmit = async (e) => {
     e.preventDefault();
     const raw = guessInput.trim();
     if (!raw) return;
     setGuessInput('');
+
+    if (hasSupabase && sbChannelRef.current) {
+      const you = players.find((p) => p.isYou);
+      if (phase === 'drawing' && !isUserDrawing && !guessedIds.has(myOnlineId) && currentWord) {
+        const cleanGuess = raw.toLowerCase();
+        const target = currentWord.toLowerCase();
+        if (cleanGuess === target) {
+          const mult = GAME_MODES[config.modeId]?.scoreMultiplier || 1;
+          const pts = Math.round((80 + (timeLeft / Math.max(1, config.drawTime)) * 220) * mult);
+          const newScore = (you?.score || 0) + pts;
+          setGuessedIds((prev) => new Set(prev).add(myOnlineId));
+          await supabase
+            .from('room_players')
+            .update({ score: newScore, updated_at: new Date().toISOString() })
+            .eq('room_code', roomCode)
+            .eq('player_id', myOnlineId);
+          const msg = { id: `${Date.now()}`, text: `${you?.name || 'Player'} guessed the word!`, type: 'correct' };
+          addMessage(msg.text, 'correct');
+          broadcastSb('chat', msg);
+          broadcastSb('score_popup', { text: `${you?.name || 'Player'} +${pts}` });
+          pushPopup(`${you?.name || 'Player'} +${pts}`);
+          sound.correct();
+          return;
+        }
+        if (target.length >= 4 && levenshtein(cleanGuess, target) <= 2) {
+          const msg = { id: `${Date.now()}`, text: `'${raw}' is close!`, type: 'close' };
+          addMessage(msg.text, 'close');
+          broadcastSb('chat', msg);
+          sound.close();
+          return;
+        }
+      }
+      const chatMsg = { id: `${Date.now()}`, text: raw, type: 'chat', sender: you?.name || playerName };
+      addMessage(raw, 'chat', you?.name || playerName);
+      broadcastSb('chat', chatMsg);
+      return;
+    }
 
     if (isOnline && wsRef.current?.readyState === 1) {
       wsRef.current.send(JSON.stringify({ type: 'guess', text: raw }));
@@ -1527,17 +1782,23 @@ export default function App() {
                 onRate={handleRate}
                 overlay={renderOverlay()}
                 onStroke={(pts, color, size) => {
-                  if (isOnline && wsRef.current?.readyState === 1) {
+                  if (hasSupabase && sbChannelRef.current) {
+                    broadcastSb('draw_stroke', { pts, color, size });
+                  } else if (isOnline && wsRef.current?.readyState === 1) {
                     wsRef.current.send(JSON.stringify({ type: 'draw_stroke', pts, color, size }));
                   }
                 }}
                 onFill={(x, y, color) => {
-                  if (isOnline && wsRef.current?.readyState === 1) {
+                  if (hasSupabase && sbChannelRef.current) {
+                    broadcastSb('fill_at', { x, y, color });
+                  } else if (isOnline && wsRef.current?.readyState === 1) {
                     wsRef.current.send(JSON.stringify({ type: 'fill_at', x, y, color }));
                   }
                 }}
                 onClearCanvas={() => {
-                  if (isOnline && wsRef.current?.readyState === 1) {
+                  if (hasSupabase && sbChannelRef.current) {
+                    broadcastSb('clear_canvas', {});
+                  } else if (isOnline && wsRef.current?.readyState === 1) {
                     wsRef.current.send(JSON.stringify({ type: 'clear_canvas' }));
                   }
                 }}

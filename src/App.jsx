@@ -299,6 +299,8 @@ export default function App() {
   const [loadingText, setLoadingText] = useState('LOADING DOODLES...');
   const [lobbyError, setLobbyError] = useState('');
   const [queueState, setQueueState] = useState(null); // { activePlayers, maxCapacity, queuePosition, estWaitSec, retryFn }
+  const [joinApprovalState, setJoinApprovalState] = useState(null); // null | 'pending'
+  const [pendingJoinRequests, setPendingJoinRequests] = useState([]);
 
   // Poll capacity & tick countdown while in Supabase waiting queue
   useEffect(() => {
@@ -860,6 +862,27 @@ export default function App() {
       config: { broadcast: { self: false }, presence: { key: myId } },
     });
 
+    const isHostJoining = roomRow.owner_id === myId;
+    const needsApproval = Boolean(roomRow.is_private && !isHostJoining);
+    setPendingJoinRequests([]);
+    setJoinApprovalState(needsApproval ? 'pending' : null);
+    let maxCapCheckDone = false;
+
+    const trackSelf = async () => {
+      await ch.track({
+        id: myId,
+        name: playerName.trim() || 'Player',
+        color: avatar.color,
+        eyes: avatar.eyes,
+        mouth: avatar.mouth,
+        hat: avatar.hat,
+        score: 0,
+        isOwner: isHostJoining,
+        isPrivate: Boolean(roomRow.is_private),
+        maxPlayers: roomRow.max_players || 30,
+      });
+    };
+
     ch.on('presence', { event: 'sync' }, () => {
       const pState = ch.presenceState();
       const list = [];
@@ -870,7 +893,24 @@ export default function App() {
       });
       if (list.length > 0) {
         const ownerEntry = list.find((p) => p.isOwner) || list[0];
-        if (ownerEntry) setOnlineOwnerId(ownerEntry.id);
+        if (ownerEntry) {
+          setOnlineOwnerId(ownerEntry.id);
+          if (ownerEntry.maxPlayers) {
+            setConfig((prev) => ({ ...prev, maxPlayers: ownerEntry.maxPlayers }));
+          }
+          const cap = ownerEntry.maxPlayers || roomRow.max_players || 30;
+          if (!isHostJoining && !maxCapCheckDone && list.length > cap && list.slice(cap).some((p) => p.id === myId)) {
+            maxCapCheckDone = true;
+            closeSbChannel(false);
+            setJoinApprovalState(null);
+            setScreen('home');
+            window.history.replaceState({}, '', '/');
+            setRoomError(`Room is full (${cap}/${cap} players)!`);
+            pushPopup(`Room is full (${cap}/${cap} players)!`);
+            return;
+          }
+        }
+        updateSupabaseRoomMeta(roomRow.code, { playerCount: list.length });
         setPlayers((prev) => {
           const scoreMap = new Map(prev.map((p) => [p.id, p.score || 0]));
           return list
@@ -969,23 +1009,52 @@ export default function App() {
           pushPopup('You were kicked from the room by majority vote.');
         }
       })
+      .on('broadcast', { event: 'join_request' }, ({ payload }) => {
+        if (!isHostJoining || !payload?.id) return;
+        setPendingJoinRequests((prev) =>
+          prev.some((r) => r.id === payload.id) ? prev : [...prev, payload]
+        );
+        pushPopup(`${payload.name || 'Player'} wants to join your private room!`);
+      })
+      .on('broadcast', { event: 'join_decision' }, async ({ payload }) => {
+        if (payload?.targetId !== myId) return;
+        if (payload.approved) {
+          setJoinApprovalState(null);
+          await trackSelf();
+          pushPopup('Host approved your request! Welcome to the room.');
+        } else {
+          setJoinApprovalState(null);
+          saveSession(null);
+          setSavedSession(null);
+          closeSbChannel(false);
+          setScreen('home');
+          window.history.replaceState({}, '', '/');
+          setRoomError(payload.reason || 'Access denied by the private room host.');
+          pushPopup(payload.reason || 'Access denied by the host.');
+        }
+      })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
-          await ch.track({
-            id: myId,
-            name: playerName.trim() || 'Player',
-            color: avatar.color,
-            eyes: avatar.eyes,
-            mouth: avatar.mouth,
-            hat: avatar.hat,
-            score: 0,
-            isOwner: roomRow.owner_id === myId,
-          });
+          if (needsApproval) {
+            await ch.send({
+              type: 'broadcast',
+              event: 'join_request',
+              payload: {
+                id: myId,
+                name: playerName.trim() || 'Player',
+                color: avatar.color,
+                eyes: avatar.eyes,
+                mouth: avatar.mouth,
+                hat: avatar.hat,
+              },
+            });
+          } else {
+            await trackSelf();
+          }
         }
       });
 
     sbChannelRef.current = ch;
-    const isHostJoining = roomRow.owner_id === myId;
     if (roomRow.phase === 'lobby' && !isHostJoining) {
       setPhase('waiting');
       navigateTo('game');
@@ -1831,6 +1900,21 @@ export default function App() {
     );
   };
 
+  // Approve or Deny Private Room Join Request (Host only)
+  const handleJoinDecision = useCallback((req, approved) => {
+    setPendingJoinRequests((prev) => prev.filter((r) => r.id !== req.id));
+    if (approved && players.length >= config.maxPlayers) {
+      pushPopup(`Room is full (${config.maxPlayers}/${config.maxPlayers})!`);
+      broadcastSb('join_decision', {
+        targetId: req.id,
+        approved: false,
+        reason: `Room is full (${config.maxPlayers}/${config.maxPlayers} players)!`,
+      });
+      return;
+    }
+    broadcastSb('join_decision', { targetId: req.id, approved });
+  }, [players.length, config.maxPlayers, broadcastSb, pushPopup]);
+
   // Copy Invite Link (used by button AND clicking on (You) in players list)
   const copyRoomInviteLink = useCallback(() => {
     const code = roomCode || customRoomCode || 'LOBBY';
@@ -1921,20 +2005,52 @@ export default function App() {
   }, [sortedPlayers]);
 
   const renderOverlay = () => {
+    if (joinApprovalState === 'pending') {
+      return (
+        <div className="db-overlay-card db-anim-pop">
+          <span className="db-turn-badge">🔒 Private Room Access</span>
+          <h3 className="db-overlay-title">Waiting for Host Approval...</h3>
+          <p className="db-modal-desc" style={{ color: '#cbd5e1', marginBottom: 8 }}>
+            The room host has been notified. You will enter the waiting room once approved.
+          </p>
+          <button
+            type="button"
+            className="db-btn"
+            style={{ background: '#334155', color: '#fff' }}
+            onClick={() => {
+              setJoinApprovalState(null);
+              closeSbChannel(false);
+              setScreen('home');
+              window.history.replaceState({}, '', '/');
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      );
+    }
     if (phase === 'waiting') {
       return (
         <div className="db-overlay-card db-anim-pop">
-          <span className="db-turn-badge">⏳ Waiting for Real Players ({players.length}/{config.maxPlayers})</span>
+          <span className="db-turn-badge">⏳ Waiting Room ({players.length}/{config.maxPlayers})</span>
           <h3 className="db-overlay-title">
-            {isMatchmaking ? 'Matching Online Players...' : `Share Room Code: ${roomCode}`}
+            {isMatchmaking
+              ? 'Matching Online Players...'
+              : lobbyIsPrivate
+                ? `Private Room • Code: ${roomCode}`
+                : customRoomName || 'Public Room'}
           </h3>
           <p className="db-modal-desc" style={{ color: '#cbd5e1', marginBottom: 4 }}>
-            Match starts automatically as soon as at least 2 real players join!
+            {isMatchmaking
+              ? 'Match starts automatically as soon as at least 2 real players join!'
+              : players.length < 2
+                ? 'Waiting for at least 2 players to join...'
+                : 'Waiting for the host to click Start!'}
           </p>
           {!isMatchmaking && (
             <button type="button" className="db-btn db-btn-blue" onClick={copyRoomInviteLink}>
               {copiedInvite ? <Check size={16} /> : <Copy size={16} />}
-              {copiedInvite ? 'Copied Invite Link!' : 'Copy Invite Link'}
+              {copiedInvite ? 'Copied Share Link!' : 'Copy Share Link'}
             </button>
           )}
         </div>
@@ -2709,6 +2825,54 @@ export default function App() {
                   {copiedInvite ? 'Copied!' : 'Copy Share Link'}
                 </button>
               </div>
+
+              {lobbyIsPrivate && pendingJoinRequests.length > 0 && (
+                <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(148,163,184,0.2)' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#fbbf24', marginBottom: 8 }}>
+                    Join Requests Waiting for Approval ({pendingJoinRequests.length})
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {pendingJoinRequests.map((req) => (
+                      <div
+                        key={req.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          padding: '8px 12px',
+                          borderRadius: 10,
+                          background: 'rgba(15, 23, 42, 0.75)',
+                          border: '1px solid rgba(251, 191, 36, 0.35)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <Avatar avatar={req} size={28} />
+                          <strong style={{ color: '#f8fafc', fontSize: '0.88rem' }}>{req.name}</strong>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button
+                            type="button"
+                            className="db-btn db-btn-green"
+                            style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+                            onClick={() => handleJoinDecision(req, true)}
+                          >
+                            Allow
+                          </button>
+                          <button
+                            type="button"
+                            className="db-btn"
+                            style={{ padding: '6px 12px', fontSize: '0.8rem', background: '#ef4444', color: '#fff' }}
+                            onClick={() => handleJoinDecision(req, false)}
+                          >
+                            Deny
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {lobbyError && (
@@ -2722,8 +2886,16 @@ export default function App() {
                 {copiedInvite ? <Check size={17} /> : <Copy size={17} />}
                 {copiedInvite ? 'Copied Link!' : 'Copy Share Link'}
               </button>
-              <button type="button" className="db-btn db-btn-green db-btn-lg" onClick={handleStartFromLobby}>
-                <Play size={18} fill="currentColor" /> Start!
+              <button
+                type="button"
+                className="db-btn db-btn-green db-btn-lg"
+                disabled={players.length < 2}
+                style={players.length < 2 ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+                onClick={handleStartFromLobby}
+                title={players.length < 2 ? 'Waiting for at least 2 players to join' : 'Start Game'}
+              >
+                <Play size={18} fill="currentColor" />
+                {players.length < 2 ? 'Waiting for 2+ Players...' : 'Start!'}
               </button>
             </div>
           </section>

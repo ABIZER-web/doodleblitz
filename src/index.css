@@ -932,8 +932,8 @@ body,
 @media (max-width: 640px) {
   .db-game-header {
     flex-wrap: wrap;
-    gap: 6px;
-    padding: 6px 8px;
+    gap: 5px;
+    padding: 5px 7px;
   }
   .db-header-left {
     order: 1;
@@ -942,6 +942,28 @@ body,
   .db-header-right {
     order: 2;
     margin-left: auto;
+    gap: 4px;
+  }
+  .db-icon-btn-light {
+    width: 30px;
+    height: 30px;
+  }
+  .db-timer {
+    width: 36px;
+    height: 36px;
+  }
+  .db-timer-value {
+    font-size: 0.78rem;
+  }
+  .db-round-text {
+    font-size: 0.72rem;
+  }
+  .db-mode-mini {
+    font-size: 0.62rem;
+  }
+  .db-room-pill {
+    font-size: 0.66rem;
+    padding: 3px 6px;
   }
   .db-word-bar {
     order: 3;
@@ -950,8 +972,18 @@ body,
     padding-top: 4px;
   }
   .db-char-slot {
-    font-size: 0.96rem;
+    font-size: 0.92rem;
     min-width: 9px;
+  }
+  .db-turn-scores {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    max-width: 360px;
+    gap: 6px;
+  }
+  .db-turn-score-row {
+    padding: 6px 10px;
+    font-size: 0.8rem;
   }
 }
 
@@ -2437,6 +2469,41 @@ body,
     justify-content: center;
     gap: 5px;
     padding: 6px;
+  }
+  .db-canvas-stage {
+    aspect-ratio: 16 / 10;
+    max-height: 44dvh;
+    min-height: 195px;
+  }
+  .db-reveal-word {
+    font-size: 1.7rem;
+  }
+  .db-olympic-podium {
+    gap: 6px;
+  }
+  .podium-1 .db-podium-pedestal {
+    height: 82px;
+  }
+  .podium-2 .db-podium-pedestal {
+    height: 62px;
+  }
+  .podium-3 .db-podium-pedestal {
+    height: 50px;
+  }
+  .db-podium-name {
+    font-size: 0.74rem;
+  }
+  .db-podium-score {
+    font-size: 0.72rem;
+  }
+  .db-pedestal-num {
+    font-size: 1.2rem;
+  }
+  .db-podium-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
   }
   .db-overlay-card {
     padding: 10px 12px;

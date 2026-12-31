@@ -129,6 +129,8 @@ export const DrawingPad = forwardRef(function DrawingPad(
   const pointsRef = useRef([]);
   const historyRef = useRef([]);
   const redoRef = useRef([]);
+  const onClearCanvasRef = useRef(onClearCanvas);
+  onClearCanvasRef.current = onClearCanvas;
 
   const [color, setColor] = useState('#000000');
   const [brushSize, setBrushSize] = useState(9);
@@ -170,12 +172,13 @@ export const DrawingPad = forwardRef(function DrawingPad(
       redoRef.current = [];
       syncHistoryFlags();
     }
-    if (emit && onClearCanvas) onClearCanvas();
-  }, [pushSnapshot, syncHistoryFlags, onClearCanvas]);
+    if (emit && onClearCanvasRef.current) onClearCanvasRef.current();
+  }, [pushSnapshot, syncHistoryFlags]);
 
   useEffect(() => {
     clearToWhite(false);
-  }, [clearToWhite]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleUndo = useCallback(() => {
     if (historyRef.current.length <= 1) return;

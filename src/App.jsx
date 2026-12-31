@@ -81,6 +81,18 @@ function saveSession(data) {
   }
 }
 
+function isLocalWsHost() {
+  if (typeof window === 'undefined') return false;
+  const h = window.location.hostname;
+  return (
+    h === 'localhost' ||
+    h === '127.0.0.1' ||
+    h.startsWith('10.') ||
+    h.startsWith('192.168.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+  );
+}
+
 function makeRandomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let out = '';
@@ -322,9 +334,13 @@ export default function App() {
     category: config.category,
   }), [playerName, avatar, config.category]);
 
-  // Connect to WebSocket server with fallback
+  // Connect to WebSocket server with fallback (only on local/LAN dev hosts)
   const connectWsAndSend = useCallback((initialPayload, onFallback) => {
     closeWs(false);
+    if (!isLocalWsHost()) {
+      onFallback?.();
+      return;
+    }
     intentionalLeaveRef.current = false;
     setRoomError('');
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -657,12 +673,13 @@ export default function App() {
     navigateTo(roomRow.phase === 'lobby' ? 'lobby' : 'game');
   }, [closeSbChannel, navigateTo, playerName, pushPopup]);
 
-  // Fetch live rooms list when on Home screen (Supabase or WebSocket)
+  // Fetch live rooms list when on Home screen (Supabase or local WebSocket)
   useEffect(() => {
     if (screen !== 'home') return;
     if (hasSupabase) {
       return subscribeRoomsList(setLiveRooms);
     }
+    if (!isLocalWsHost()) return;
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${proto}//${window.location.host}/ws`;
     let ws;

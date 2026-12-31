@@ -1841,8 +1841,24 @@ export default function App() {
     return () => clearTimeout(t);
   }, [screen, phase, isRoomHost, isSupabaseHost, drawerIndex, players, round, config, broadcastSb]);
 
+  // End turn early in Supabase Realtime mode when all non-drawer players have guessed the word
+  useEffect(() => {
+    if (!isSupabaseHost || !isRoomHost || screen !== 'game' || phase !== 'drawing') return;
+    if (players.length < 2) return;
+    const guessersCount = players.length - 1;
+    if (guessedIds.size >= guessersCount) {
+      const t = setTimeout(() => {
+        const realWord = actualWordRef.current || currentWord;
+        finishTurn();
+        broadcastSb('game_sync', { phase: 'turn_end', word: realWord, turnPoints });
+      }, 600);
+      return () => clearTimeout(t);
+    }
+  }, [isSupabaseHost, isRoomHost, screen, phase, players.length, guessedIds.size, currentWord, turnPoints, finishTurn, broadcastSb]);
+
   const handleGuessSubmit = async (e) => {
     e.preventDefault();
+    if (isUserDrawing && (phase === 'choosing' || phase === 'drawing')) return;
     const raw = guessInput.trim();
     if (!raw) return;
     setGuessInput('');
@@ -2935,7 +2951,7 @@ export default function App() {
 
       {/* GAME SCREEN: Board on Top, Players (Left) + Chat (Right) Below */}
       {screen === 'game' && (
-        <div className="db-game">
+        <div className={`db-game ${isUserDrawing && (phase === 'choosing' || phase === 'drawing') ? 'is-drawer-active' : ''}`}>
           <header className="db-game-header">
             <div className="db-header-left">
               <button type="button" className="db-icon-btn-light" onClick={() => setShowBackWarning(true)} title="Leave Game">
@@ -3072,24 +3088,24 @@ export default function App() {
                   <div ref={chatEndRef} />
                 </div>
 
-                <form className="db-guess-form" onSubmit={handleGuessSubmit}>
-                  <input
-                    type="text"
-                    className="db-guess-input"
-                    placeholder={
-                      isUserDrawing
-                        ? 'Chat with players...'
-                        : guessedIds.has(myOnlineId)
-                        ? 'You guessed it! Chat here...'
-                        : 'Type your guess here...'
-                    }
-                    value={guessInput}
-                    onChange={(e) => setGuessInput(e.target.value)}
-                  />
-                  <button type="submit" className="db-guess-send" aria-label="Send">
-                    <Send size={16} />
-                  </button>
-                </form>
+                {!(isUserDrawing && (phase === 'choosing' || phase === 'drawing')) && (
+                  <form className="db-guess-form" onSubmit={handleGuessSubmit}>
+                    <input
+                      type="text"
+                      className="db-guess-input"
+                      placeholder={
+                        guessedIds.has(myOnlineId)
+                          ? 'You guessed it! Chat here...'
+                          : 'Type your guess here...'
+                      }
+                      value={guessInput}
+                      onChange={(e) => setGuessInput(e.target.value)}
+                    />
+                    <button type="submit" className="db-guess-send" aria-label="Send">
+                      <Send size={16} />
+                    </button>
+                  </form>
+                )}
               </section>
             </div>
           </div>

@@ -1035,9 +1035,16 @@ body,
   animation: dbCanvasEnter 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.db-game.is-drawer-active .db-canvas-stage {
+  max-height: 55dvh;
+}
+
 @media (min-width: 900px) {
   .db-canvas-stage {
     max-height: 54dvh;
+  }
+  .db-game.is-drawer-active .db-canvas-stage {
+    max-height: 58dvh;
   }
 }
 
@@ -2543,17 +2550,20 @@ body,
   .db-chat-panel {
     min-width: 0;
   }
-  .db-chat-input-row {
+  .db-game.is-drawer-active .db-canvas-stage {
+    max-height: 49dvh;
+  }
+  .db-guess-form {
     min-width: 0;
     padding: 4px 5px;
     gap: 4px;
   }
-  .db-chat-input-row input {
+  .db-guess-input {
     min-width: 0;
     font-size: 0.8rem;
     padding: 6px 8px;
   }
-  .db-chat-input-row button {
+  .db-guess-send {
     flex-shrink: 0;
     padding: 6px 9px;
   }
